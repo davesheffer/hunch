@@ -10,6 +10,8 @@
 <meta property="og:description" content="Keeps unfinished or sensitive memory to yourself." />
 <meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
 <link rel="canonical" href="https://www.hunchmemory.com/docs/private-work" />
+<link rel="alternate" hreflang="en" href="https://www.hunchmemory.com/docs/private-work" />
+<link rel="alternate" hreflang="he" href="https://www.hunchmemory.com/he/docs/private-work" />
 <link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -33,6 +35,7 @@
       <a href="/blog" class="hide-xs">Blog</a>
       <a href="/changelog" class="hide-s">Changelog</a>
       <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a href="/he/docs/private-work" lang="he" hreflang="he">עברית</a>
       <a class="btn" href="/#start">Get started</a>
     </div>
   </div>
@@ -69,7 +72,7 @@
 <p>&quot;Overlay&quot; is Hunch's word for this second memory. Look at the changes and commit them.</p>
 <p>Private means private: what was already recorded moves there, and nothing new is committed in this repository. Without <code>--repo</code>, the memory is kept in a folder on your machine.</p>
 <p>Give each project a repository or folder of its own. Hunch refuses to connect a second project to the same one.</p>
-<p>To keep the memory in this repository and only send what Hunch learns from commits and the records marked private, add <code>--keep-public</code>. A project whose <code>.hunch/config.json</code> already says <a href="/docs/settings#memory">which kinds stay public</a> keeps that choice; <code>--migrate</code> moves those out too.</p>
+<p>To keep the memory in this repository and only send what Hunch learns from commits and the records marked private, add <code>--keep-public</code>. A project whose <code>.hunch/config.json</code> already says <a href="/docs/settings#memory">which kinds stay public</a> keeps that choice. To move those out too, use <code>--migrate</code> instead.</p>
 <p>If the project is private already, <code>--keep-public</code> puts new records back into this repository. What moved out stays where it is, and your assistant still reads it.</p>
 <p>If you merge a branch from before the move, its records come back with it. Hunch moves them out again and tells you which files to commit.</p>
 <p>If you exported decision or design documents, they are written again without what moved. One you edited by hand is named, so you can clean it before you commit.</p>

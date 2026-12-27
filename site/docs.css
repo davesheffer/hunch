@@ -8,7 +8,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 .shell{display:grid;grid-template-columns:230px minmax(0,1fr) 200px;gap:0 64px;align-items:start;padding-top:34px}
 .docs-home .shell{display:block}.docs-home .side{display:none}
 main{padding-bottom:90px;max-width:780px}.docs-home main{max-width:none}main:focus{outline:0}
-.find{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:46px;padding:0 10px 0 18px;border:0;border-radius:99px;background:rgba(10,25,19,.85);box-shadow:inset 0 0 0 1px rgba(134,242,185,.3);color:var(--mut);font-size:15px;text-align:start}
+.find{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:46px;padding-block:0;padding-inline:18px 10px;border:0;border-radius:99px;background:rgba(10,25,19,.85);box-shadow:inset 0 0 0 1px rgba(134,242,185,.3);color:var(--mut);font-size:15px;text-align:start}
 .find:hover{box-shadow:inset 0 0 0 1px var(--moss);color:var(--ink)}
 kbd{font:500 13px/1 var(--mono);padding:6px 9px;border-radius:99px;background:rgba(134,242,185,.12);color:var(--ink-2)}
 .side{position:sticky;top:96px;max-height:calc(100svh - 110px);overflow-y:auto;scrollbar-width:thin;scrollbar-color:rgba(134,242,185,.25) transparent;padding:3px 6px 40px 3px}

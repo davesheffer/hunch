@@ -13,7 +13,9 @@ const read = (file) => lf(readFileSync(path.join(root, file), "utf8"));
 const origin = "https://www.hunchmemory.com";
 const version = JSON.parse(read("package.json")).version;
 const esc = (text) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
-const plain = (text) => text.replace(/`([^`]*)`/g, "$1").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\*\*?/g, "").replace(/\\\|/g, "|").replace(/\s+/g, " ").trim();
+/** In Hebrew, code in a heading or a search result keeps its own direction. */
+let isolate = false;
+const plain = (text) => text.replace(/`([^`]*)`/g, isolate ? "\u2066$1\u2069" : "$1").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\*\*?/g, "").replace(/\\\|/g, "|").replace(/\s+/g, " ").trim();
 /** The anchor GitHub gives a heading, so a link works in both places. */
 const slug = (text) => plain(text).toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, "").replace(/\s/g, "-");
 const cells = (row) => row.replace(/^\s*\||\|\s*$/g, "").split(/(?<!\\)\|/).map((cell) => cell.trim().replaceAll("\\|", "|"));
@@ -33,9 +35,10 @@ const HE = { lang: "he", folder: "docs/he", base: "/he/docs", home: "/he", dir: 
   behind: (to) => `<p class="behind">העמוד באנגלית עודכן מאז התרגום. <a href="${to}">לעמוד באנגלית</a></p>` };
 
 function build(L) {
+isolate = L === HE;
 const translated = new Set(files.filter((file) => L === EN || existsSync(path.join(root, L.folder, file))));
 const sources = new Map(files.map((file) => [file, translated.has(file) ? read(`${L.folder}/${file}`) : english.get(file)]));
-const at = (file, base) => (file === "README.md" ? base : `${base}/${path.posix.basename(file, ".md")}`), route = (file) => at(file, translated.has(file) ? L.base : EN.base);
+const under = (file, base) => (file === "README.md" ? base : `${base}/${path.posix.basename(file, ".md")}`), route = (file) => under(file, translated.has(file) ? L.base : EN.base);
 const current = (file) => L === EN || sources.get(file).startsWith(stamp(file));
 
 const menu = [];
@@ -172,7 +175,7 @@ function page(file) {
 <meta property="og:title" content="${esc(title)}" />
 <meta property="og:description" content="${esc(about)}" />
 <meta property="og:image" content="${origin}/hunch-og.png" />
-<link rel="canonical" href="${origin}${route(file)}" />${HE.has?.has(file) ? `\n<link rel="alternate" hreflang="en" href="${origin}${at(file, EN.base)}" />\n<link rel="alternate" hreflang="he" href="${origin}${at(file, HE.base)}" />` : ""}
+<link rel="canonical" href="${origin}${route(file)}" />${HE.has?.has(file) ? `\n<link rel="alternate" hreflang="en" href="${origin}${under(file, EN.base)}" />\n<link rel="alternate" hreflang="he" href="${origin}${under(file, HE.base)}" />` : ""}
 <link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -196,7 +199,7 @@ function page(file) {
       <a href="${L === EN ? "" : L.home}/blog" class="hide-xs">${L.blog}</a>
       <a href="${L === EN ? "" : L.home}/changelog" class="hide-s">${L.changelog}</a>
       <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
-${HE.has?.has(file) ? `      <a href="${at(file, L === EN ? HE.base : EN.base)}" lang="${L.other[0]}" hreflang="${L.other[0]}">${L.other[1]}</a>\n` : ""}      <a class="btn" href="${L.home}#start">${L.start}</a>
+${HE.has?.has(file) ? `      <a href="${under(file, L === EN ? HE.base : EN.base)}" lang="${L.other[0]}" hreflang="${L.other[0]}">${L.other[1]}</a>\n` : ""}      <a class="btn" href="${L.home}#start">${L.start}</a>
     </div>
   </div>
 </nav>
@@ -208,7 +211,7 @@ ${home ? "" : `<aside class="side"><button type="button" class="find"><span>${L.
 ${nav(file)}
 </nav></details></aside>
 `}<main id="main" tabindex="-1">
-${home ? "" : `<p class="where">${esc(me.group)}</p>\n`}${current(file) ? "" : L.behind(at(file, EN.base))}${body}
+${home ? "" : `<p class="where">${esc(me.group)}</p>\n`}${current(file) ? "" : L.behind(under(file, EN.base))}${body}
 ${home ? "" : `<nav class="turn" aria-label="${L.more}">${before ? `<a href="${route(before.file)}"><span>${L.before}</span>${esc(before.title)}</a>` : ""}${after ? `<a class="next" href="${route(after.file)}"><span>${L.next}</span>${esc(after.title)}</a>` : ""}</nav>\n<p class="edit">${L.version} ${esc(version)}. <a href="https://github.com/davesheffer/hunch/blob/main/${L.folder}/${file}">${L.github}</a></p>\n`}</main>
 ${!home && toc.length > 1 ? `<nav class="toc" aria-label="${L.toc}"><h2>${L.toc}</h2>${toc.map((h) => `<a href="#${esc(h.id)}">${esc(h.text)}</a>`).join("")}</nav>` : ""}
 </div>

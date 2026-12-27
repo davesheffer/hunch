@@ -68,7 +68,7 @@ A project whose name is an everyday word, like `web` or `docs`, is recognised wh
 
 When you change something in a project whose own Hunch is older than the one in the plugin, your assistant does your work first and then asks once whether to update it. You have three answers:
 
-- **Always** updates this project and, from then on, every other project you work in on this computer, without asking. It also adds what an older setup never had, such as hooks for another assistant. You see one line: "Hunch updated to 2.3.0".
+- **Always** updates this project and, from then on, every other project you work in on this computer, without asking. It also adds what an older setup never had, such as hooks for another assistant. You see one line: "Hunch updated to 2.4.0".
 - **Yes** updates this project now and shows you the files. You commit them.
 - **No**, or no answer, changes nothing. On your computer you are not asked again until the next version.
 

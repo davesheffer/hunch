@@ -10,6 +10,8 @@
 <meta property="og:description" content="Finds what is broken or out of date." />
 <meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
 <link rel="canonical" href="https://www.hunchmemory.com/docs/health-and-care" />
+<link rel="alternate" hreflang="en" href="https://www.hunchmemory.com/docs/health-and-care" />
+<link rel="alternate" hreflang="he" href="https://www.hunchmemory.com/he/docs/health-and-care" />
 <link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -33,6 +35,7 @@
       <a href="/blog" class="hide-xs">Blog</a>
       <a href="/changelog" class="hide-s">Changelog</a>
       <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a href="/he/docs/health-and-care" lang="he" hreflang="he">עברית</a>
       <a class="btn" href="/#start">Get started</a>
     </div>
   </div>
@@ -58,7 +61,7 @@
 
   Needs you:
   • A document still names a replaced decision: docs/cart.md, line 3: follows dec_e290237499, …</code></pre></div>
-<p><code>hunch sync</code> does what has only one right answer: it gets and sends your team's memory, adds commits that were missed, corrects the names of moved files puts records together that a Git merge left with two versions in them, and updates the documents Hunch writes itself. What needs a choice it tells you, and leaves alone. In the folder above your projects it goes through all of them.</p>
+<p><code>hunch sync</code> does what has only one right answer: it gets and sends your team's memory, adds commits that were missed, corrects the names of moved files, puts together records that a Git merge left with two versions in them, and updates the documents Hunch writes itself. What needs a choice it tells you, and leaves alone. In the folder above your projects it goes through all of them.</p>
 <p>You rarely need to type it. Once a day Hunch looks for documents and files that still follow a replaced decision. When there is one, your assistant tells you once, at the end of its answer, and offers to fix it. <code>hunch switches daily_check off</code> stops that.</p>
 <p><code>hunch</code> alone shows what it remembers, what it did this week and what needs you. It shows only what was counted.</p>
 <h2 id="is-it-working">Is it working?<a class="anchor" href="#is-it-working" aria-label="Link to Is it working?">#</a></h2>
@@ -96,7 +99,7 @@ hunch sync">Copy</button><pre tabindex="0"><code><i>$</i> <b>git commit -m &quot
 <h2 id="common-problems">Common problems<a class="anchor" href="#common-problems" aria-label="Link to Common problems">#</a></h2>
 <p><strong>&quot;config.json cannot be parsed&quot;.</strong> There is a typing error in <code>.hunch/config.json</code>. Nothing is saved until it is repaired. The message names the line.</p>
 <p><strong>&quot;This project asks for Hunch … or newer&quot;.</strong> Your team set the oldest version that may save here. Run <code>hunch update</code>. Until then you can read the memory, and nothing you save is kept.</p>
-<p><strong>A teammate still has an older Hunch.</strong> What a newer version saved in a record stays there when a later version of yours changes it. When an older one dropped the English line of a record in another language, <code>hunch sync</code> brings it back from Git.</p>
+<p><strong>A teammate still has an older Hunch.</strong> What a newer Hunch saved in a record stays there when the older one changes that record. When an older one dropped the English line of a record in another language, <code>hunch sync</code> brings it back from Git.</p>
 <nav class="turn" aria-label="More pages"><a href="/docs/policies"><span>Before</span>Policies</a><a class="next" href="/docs/devops"><span>Next</span>DevOps files</a></nav>
 <p class="edit">For version 2.4.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/features/health-and-care.md">This page on GitHub</a></p>
 </main>

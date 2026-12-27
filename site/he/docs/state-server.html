@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<!-- Written by `npm run docs:site` from docs/he/features/state-server.md. Change that file and run it again. -->
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>שרת המצב — התיעוד של Hunch</title>
+<meta name="description" content="משתף רשומות בין סוכנים שלא עובדים באותו repository." />
+<meta property="og:title" content="שרת המצב" />
+<meta property="og:description" content="משתף רשומות בין סוכנים שלא עובדים באותו repository." />
+<meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
+<link rel="canonical" href="https://www.hunchmemory.com/he/docs/state-server" />
+<link rel="alternate" hreflang="en" href="https://www.hunchmemory.com/docs/state-server" />
+<link rel="alternate" hreflang="he" href="https://www.hunchmemory.com/he/docs/state-server" />
+<link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Hebrew:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/brand.css" />
+<link rel="stylesheet" href="/navigation.css" />
+<link rel="stylesheet" href="/night.css" />
+<link rel="stylesheet" href="/docs.css" />
+<script defer src="/navigation.js"></script>
+<script defer src="/docs.js"></script>
+</head>
+<body class="docs">
+<a class="skip" href="#main">מעבר לתוכן</a>
+<nav class="nav" aria-label="ראשי">
+  <div class="wrap nav-in">
+    <a class="brand" href="/he"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+    <div class="nav-links">
+      <a href="/he#how" class="hide-s">איך זה עובד</a>
+      <a href="/he#signoff" class="hide-s">אישורים</a>
+      <a href="/he/docs" class="hide-xs" aria-current="true">תיעוד</a>
+      <a href="/he/blog" class="hide-xs">בלוג</a>
+      <a href="/he/changelog" class="hide-s">יומן שינויים</a>
+      <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a href="/docs/state-server" lang="en" hreflang="en">English</a>
+      <a class="btn" href="/he#start">מתחילים</a>
+    </div>
+  </div>
+</nav>
+<div class="shell">
+<aside class="side"><button type="button" class="find"><span>חיפוש בתיעוד</span><kbd>/</kbd></button>
+<details class="menu"><summary>שרת המצב</summary><nav aria-label="התיעוד">
+<a class="top" href="/he/docs">סקירה</a>
+<div class="group"><h2>מתחילים כאן</h2><a href="/he/docs/start">מתחילים בחמש דקות</a><a href="/he/docs/how-it-fits">איך הכול מתחבר</a></div>
+<div class="group"><h2>החלקים</h2><a href="/he/docs/memory">זיכרון</a><a href="/he/docs/thinking">מחשבות פתוחות</a><a href="/he/docs/assistant-help">עזרה לעוזר</a><a href="/he/docs/ask-hunch">לשאול את Hunch</a><a href="/he/docs/sign-off">אישור</a><a href="/he/docs/veto">הווטו</a><a href="/he/docs/hunch-guard">Hunch Guard</a><a href="/he/docs/tasks">משימות</a><a href="/he/docs/team">צוות</a><a href="/he/docs/plugin">התקנה אחת לכל הפרויקטים</a><a href="/he/docs/private-work">עבודה פרטית</a><a href="/he/docs/quiet-git">Git שקט</a><a href="/he/docs/dna-and-footprint">ה-DNA של הפרויקט וטביעת הרגל</a><a href="/he/docs/designs-and-documents">תכנונים ומסמכים</a><a href="/he/docs/smart-testing">בדיקות חכמות</a><a href="/he/docs/policies">מדיניות</a><a href="/he/docs/health-and-care">תקינות ותחזוקה</a><a href="/he/docs/devops">קבצי DevOps</a><a href="/he/docs/state-server" aria-current="page">שרת המצב</a></div>
+<div class="group"><h2>כשמחפשים משהו</h2><a href="/he/docs/settings">הגדרות</a><a href="/docs/reference">רשימה מלאה</a><a href="/he/docs/person-actions">אילו פעולות דורשות אדם</a><a href="/he/docs/rule-lifecycle">החיים של כלל</a><a href="/he/docs/privacy">פרטיות</a></div>
+</nav></details></aside>
+<main id="main" tabindex="-1">
+<p class="where">החלקים</p>
+<h1 id="state-server">שרת המצב<a class="anchor" href="#state-server" aria-label="קישור אל שרת המצב">#</a></h1>
+<p>מאפשר לכמה סוכנים לחלוק רשומות גם כשהם לא עובדים באותו repository. לדוגמה: סוכן תמיכה רושם הבטחה ללקוח, וסוכן אחר רואה שהיא עדיין פתוחה.</p>
+<p>אם אתם רוצים רק זיכרון לפרויקט קוד, אתם לא צריכים את זה. ראו <a href="/he/docs/team">צוות</a>.</p>
+<h2 id="start-one">הפעלה<a class="anchor" href="#start-one" aria-label="קישור אל הפעלה">#</a></h2>
+<div class="code"><button type="button" class="copy" data-copy="hunch serve init --partition organization:acme --root ./acme --principal support-agent
+hunch serve">העתקה</button><pre tabindex="0"><code><i>$</i> <b>hunch serve init --partition organization:acme --root ./acme --principal support-agent</b>
+token for support-agent (shown once — only its sha256 is stored): …
+<i>$</i> <b>hunch serve</b>
+hunch 2.4.0 serving nuryel.state/1 on http://127.0.0.1:7474 — organization/acme (1 principal(s))
+Shared state view: http://127.0.0.1:7474/operator</code></pre></div>
+<p>האפשרות <code>--partition</code> אומרת של מי הרשומות: <code>organization</code>, <code>team</code>, <code>user</code> או <code>repository</code>, ושם. האפשרות <code>--principal</code> היא הסוכן שמקבל את ה-token.</p>
+<p>כדי לראות את הרשומות, פותחים את <code>/operator</code> בדפדפן. העמוד הוא לקריאה בלבד.</p>
+<h2 id="write-and-read">כתיבה וקריאה<a class="anchor" href="#write-and-read" aria-label="קישור אל כתיבה וקריאה">#</a></h2>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>export HUNCH_STATE_TOKEN=&lt;the token&gt;</code></pre></div>
+<p>הקובץ <code>promise.json</code>:</p>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>{
+  &quot;scope&quot;: { &quot;kind&quot;: &quot;organization&quot;, &quot;id&quot;: &quot;acme&quot; },
+  &quot;facet&quot;: &quot;commitments&quot;,
+  &quot;idempotency_key&quot;: &quot;northwind-export-1&quot;,
+  &quot;record&quot;: {
+    &quot;schema&quot;: &quot;nuryel.commitment/1&quot;,
+    &quot;scope&quot;: { &quot;kind&quot;: &quot;organization&quot;, &quot;id&quot;: &quot;acme&quot; },
+    &quot;subject&quot;: &quot;customer:northwind&quot;,
+    &quot;title&quot;: &quot;Send Northwind the export&quot;,
+    &quot;owner&quot;: &quot;support-agent&quot;,
+    &quot;due&quot;: &quot;2027-01-15&quot;,
+    &quot;status&quot;: &quot;open&quot;,
+    &quot;valid_from&quot;: &quot;2026-12-25T10:00:00Z&quot;,
+    &quot;valid_to&quot;: null,
+    &quot;provenance&quot;: { &quot;source&quot;: &quot;agent_recorded&quot;, &quot;confidence&quot;: 0.8, &quot;evidence&quot;: [] }
+  }
+}</code></pre></div>
+<div class="code"><button type="button" class="copy" data-copy="hunch state write --input promise.json
+hunch state --pretty read --scope organization:acme --subject customer:northwind">העתקה</button><pre tabindex="0"><code><i>$</i> <b>hunch state write --input promise.json</b>
+{&quot;schema&quot;:&quot;nuryel.state.write/1&quot;,&quot;record_id&quot;:&quot;ncm_f0dd16313e5e3ae15986d615&quot;, … &quot;outcome&quot;:&quot;created&quot;, …}
+
+<i>$</i> <b>hunch state --pretty read --scope organization:acme --subject customer:northwind</b>
+  &quot;in_force&quot;: [ { &quot;facet&quot;: &quot;commitments&quot;, &quot;id&quot;: &quot;ncm_f0dd16313e5e3ae15986d615&quot;, … } ]</code></pre></div>
+<p>השדה <code>idempotency_key</code> הוא שם שאתם בוחרים לכתיבה הזאת. אם אותה כתיבה נשלחת פעמיים, היא נשמרת פעם אחת.</p>
+<div class="tbl" tabindex="0" role="region" aria-label="פקודה, מה היא עושה"><table><thead><tr><th scope="col">פקודה</th><th scope="col">מה היא עושה</th></tr></thead><tbody><tr><td><code>hunch state subscribe --scope organization:acme --after 0</code></td><td>מראה מה השתנה מנקודה מסוימת</td></tr><tr><td><code>hunch state records --scope organization:acme --ids &lt;id&gt;</code></td><td>מביאה רשומות לפי מזהה</td></tr><tr><td><code>hunch serve revoke --principal support-agent</code></td><td>מבטלת את הגישה של סוכן</td></tr></tbody></table></div>
+<p>סוכנים מגיעים לאותן רשומות דרך MCP, בכתובת <code>/nuryel/v1/mcp</code>, ותוכנות דרך לקוח ה-TypeScript <code>@davesheffer/hunch/state</code>.</p>
+<h2 id="kinds-of-records">סוגי רשומות<a class="anchor" href="#kinds-of-records" aria-label="קישור אל סוגי רשומות">#</a></h2>
+<p>הסוגים הם <code>decisions</code>, <code>constraints</code>, <code>bugs</code>, <code>findings</code>, <code>receipts</code> (עבודה שנעשתה), <code>commitments</code> (הבטחות), <code>derived</code> (סיכומים), <code>entities</code>, <code>relationships</code> ו-<code>conventions</code>.</p>
+<h2 id="limits">מגבלות<a class="anchor" href="#limits" aria-label="קישור אל מגבלות">#</a></h2>
+<ul><li>השרת מאזין רק במכונה שהוא רץ עליה. כדי להגיע אליו ממקום אחר, אתם שמים לפניו חיבור מאובטח.</li><li>אתם מריצים אותו ואתם אחראים לגיבויים. אין גרסה מתארחת.</li><li>הוא שומר מה שסוכנים כותבים. הוא לא בודק אם זה נכון.</li></ul>
+<nav class="turn" aria-label="עוד עמודים"><a href="/he/docs/devops"><span>הקודם</span>קבצי DevOps</a><a class="next" href="/he/docs/settings"><span>הבא</span>הגדרות</a></nav>
+<p class="edit">לגרסה 2.4.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/he/features/state-server.md">העמוד ב-GitHub</a></p>
+</main>
+<nav class="toc" aria-label="בעמוד הזה"><h2>בעמוד הזה</h2><a href="#start-one">הפעלה</a><a href="#write-and-read">כתיבה וקריאה</a><a href="#kinds-of-records">סוגי רשומות</a><a href="#limits">מגבלות</a></nav>
+</div>
+<footer><div class="wrap"><span>© Hunch. הזיכרון של הפרויקט שלכם.</span><span><a href="/he">דף הבית</a> · <a href="/he/changelog">יומן שינויים</a> · <a href="/compare">השוואה</a> · <a href="/he/docs/privacy">פרטיות</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>

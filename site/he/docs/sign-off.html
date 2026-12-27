@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<!-- Written by `npm run docs:site` from docs/he/features/sign-off.md. Change that file and run it again. -->
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>אישור — התיעוד של Hunch</title>
+<meta name="description" content="מאפשר לאדם לאשר, לשנות או לבטל את מה שנרשם." />
+<meta property="og:title" content="אישור" />
+<meta property="og:description" content="מאפשר לאדם לאשר, לשנות או לבטל את מה שנרשם." />
+<meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
+<link rel="canonical" href="https://www.hunchmemory.com/he/docs/sign-off" />
+<link rel="alternate" hreflang="en" href="https://www.hunchmemory.com/docs/sign-off" />
+<link rel="alternate" hreflang="he" href="https://www.hunchmemory.com/he/docs/sign-off" />
+<link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Hebrew:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/brand.css" />
+<link rel="stylesheet" href="/navigation.css" />
+<link rel="stylesheet" href="/night.css" />
+<link rel="stylesheet" href="/docs.css" />
+<script defer src="/navigation.js"></script>
+<script defer src="/docs.js"></script>
+</head>
+<body class="docs">
+<a class="skip" href="#main">מעבר לתוכן</a>
+<nav class="nav" aria-label="ראשי">
+  <div class="wrap nav-in">
+    <a class="brand" href="/he"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+    <div class="nav-links">
+      <a href="/he#how" class="hide-s">איך זה עובד</a>
+      <a href="/he#signoff" class="hide-s">אישורים</a>
+      <a href="/he/docs" class="hide-xs" aria-current="true">תיעוד</a>
+      <a href="/he/blog" class="hide-xs">בלוג</a>
+      <a href="/he/changelog" class="hide-s">יומן שינויים</a>
+      <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a href="/docs/sign-off" lang="en" hreflang="en">English</a>
+      <a class="btn" href="/he#start">מתחילים</a>
+    </div>
+  </div>
+</nav>
+<div class="shell">
+<aside class="side"><button type="button" class="find"><span>חיפוש בתיעוד</span><kbd>/</kbd></button>
+<details class="menu"><summary>אישור</summary><nav aria-label="התיעוד">
+<a class="top" href="/he/docs">סקירה</a>
+<div class="group"><h2>מתחילים כאן</h2><a href="/he/docs/start">מתחילים בחמש דקות</a><a href="/he/docs/how-it-fits">איך הכול מתחבר</a></div>
+<div class="group"><h2>החלקים</h2><a href="/he/docs/memory">זיכרון</a><a href="/he/docs/thinking">מחשבות פתוחות</a><a href="/he/docs/assistant-help">עזרה לעוזר</a><a href="/he/docs/ask-hunch">לשאול את Hunch</a><a href="/he/docs/sign-off" aria-current="page">אישור</a><a href="/he/docs/veto">הווטו</a><a href="/he/docs/hunch-guard">Hunch Guard</a><a href="/he/docs/tasks">משימות</a><a href="/he/docs/team">צוות</a><a href="/he/docs/plugin">התקנה אחת לכל הפרויקטים</a><a href="/he/docs/private-work">עבודה פרטית</a><a href="/he/docs/quiet-git">Git שקט</a><a href="/he/docs/dna-and-footprint">ה-DNA של הפרויקט וטביעת הרגל</a><a href="/he/docs/designs-and-documents">תכנונים ומסמכים</a><a href="/he/docs/smart-testing">בדיקות חכמות</a><a href="/he/docs/policies">מדיניות</a><a href="/he/docs/health-and-care">תקינות ותחזוקה</a><a href="/he/docs/devops">קבצי DevOps</a><a href="/he/docs/state-server">שרת המצב</a></div>
+<div class="group"><h2>כשמחפשים משהו</h2><a href="/he/docs/settings">הגדרות</a><a href="/docs/reference">רשימה מלאה</a><a href="/he/docs/person-actions">אילו פעולות דורשות אדם</a><a href="/he/docs/rule-lifecycle">החיים של כלל</a><a href="/he/docs/privacy">פרטיות</a></div>
+</nav></details></aside>
+<main id="main" tabindex="-1">
+<p class="where">החלקים</p>
+<h1 id="sign-off">אישור<a class="anchor" href="#sign-off" aria-label="קישור אל אישור">#</a></h1>
+<p>העוזר כותב דברים. אתם מחליטים מה נחשב. אישור הוא שיחה קצרה שבה עוברים על מה שנכתב ואומרים מה לעשות איתו.</p>
+<h2 id="what-needs-you">מה מחכה לכם<a class="anchor" href="#what-needs-you" aria-label="קישור אל מה מחכה לכם">#</a></h2>
+<p><strong>כלל חוסם</strong> צריך את האישור שלכם, כי הוא יכול לעצור עבודה של אחרים. החלטות, תזכורות וממצאים עובדים גם בלי אישור. אפשר לאשר גם אותם, אם רוצים לעמוד מאחוריהם.</p>
+<h2 id="in-chat">בצ'אט<a class="anchor" href="#in-chat" aria-label="קישור אל בצ'אט">#</a></h2>
+<p>אומרים &quot;בואו נעשה אישור&quot;, או כותבים <code>/signoff</code> ב-Claude Code. Hunch מציג רשומה אחת בכל פעם:</p>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>Sign-off con_0442e056c6 - a draft rule: it is only mentioned until you apply it
+Says: Never use a date library, format dates with Intl
+Why: two libraries disagreed about time zones
+Covers: src/checkout.js
+If applied: Hunch warns when these files are edited. It never stops the edit.
+Asked for: blocking. A plain apply keeps it a reminder; say &quot;apply as blocking&quot; to let it block</code></pre></div>
+<p>העוזר מסביר את הרשומה במילים פשוטות, אומר בכנות מה דעתו, ומסיים בשאלה:</p>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>con_0442e056c6 (4477) - apply, discard, change or archive?</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="התשובה שלכם, מה קורה"><table><thead><tr><th scope="col">התשובה שלכם</th><th scope="col">מה קורה</th></tr></thead><tbody><tr><td><strong>apply</strong></td><td>הכלל נכנס לתוקף, כתזכורת</td></tr><tr><td><strong>apply as blocking</strong></td><td>הכלל רשאי לעצור שינוי</td></tr><tr><td><strong>discard</strong></td><td>הרשומה נזרקת</td></tr><tr><td><strong>change</strong></td><td>אתם אומרים מה צריך להיות אחרת. העוזר מציע ניסוח חדש ושואל שוב</td></tr><tr><td><strong>archive</strong></td><td>הרשומה יוצאת משימוש ונשארת לקריאה</td></tr></tbody></table></div>
+<p>ברשומות שלא יכולות לחסום מספיקות מילים קצרות ויומיומיות, באנגלית או בעברית: &quot;כן&quot;, &quot;כן, אבל לא את השלישי&quot;, או &quot;תשאיר את הראשון, תמחק את השני&quot;. בכלל חוסם עונים במילים מהטבלה, באנגלית, ו-Hunch תמיד שואל פעם נוספת. כדי לחזור בכם מהתשובה האחרונה, אומרים &quot;undo sign-off&quot;.</p>
+<p>לא חייבים לחכות לשיחת אישור. אומרים &quot;הכלל ההוא על תאריכים כבר לא מעודכן&quot;, ומגיעות אותן שאלות.</p>
+<p>כשכלל נרשם כדי להחליף כלל ישן יותר שאף אחד לא אישר, השאלה מציינת את הכלל הישן. החלה של החדש מסיימת את הישן; דחייה של החדש משאירה את הישן כמו שהיה.</p>
+<h2 id="is-it-still-right">זה עדיין נכון?<a class="anchor" href="#is-it-still-right" aria-label="קישור אל זה עדיין נכון?">#</a></h2>
+<p>החלטה יכולה לציין את הסיבה שהיא נשענת עליה, עם תאריך לבדוק אותה שוב. כשהתאריך עבר, או כשהסיבה כבר לא קיימת, גם ההחלטה מחכה כאן. היא נשארת בתוקף עד שעונים:</p>
+<ul><li>עונים <strong>apply</strong>, או &quot;כן&quot;: היא עדיין נכונה. סיבה עם תאריך מקבלת תאריך חדש, לאותו פרק זמן כמו בפעם הקודמת.</li><li>עונים <strong>archive</strong>: היא כבר לא תקפה.</li><li>עונים <strong>change</strong>: אתם אומרים מה צריך להיות אחרת.</li></ul>
+<h2 id="in-the-terminal">בטרמינל<a class="anchor" href="#in-the-terminal" aria-label="קישור אל בטרמינל">#</a></h2>
+<div class="code"><button type="button" class="copy" data-copy="hunch signoff --list">העתקה</button><pre tabindex="0"><code><i>$</i> <b>hunch signoff --list</b>
+1 waiting for you:
+  con_0442e056c6  Never use a date library, format dates with Intl
+1 other record(s) only inform or remind; signing them is optional (--all).</code></pre></div>
+<p>הפקודה <code>hunch signoff</code> עוברת עליהן אחת אחת. לרשומה מסוימת שאתם מכירים:</p>
+<div class="tbl" tabindex="0" role="region" aria-label="פקודה, מה היא עושה"><table><thead><tr><th scope="col">פקודה</th><th scope="col">מה היא עושה</th></tr></thead><tbody><tr><td><code>hunch review --confirm &lt;id&gt;</code></td><td>מאשרת את הרשומה כמו שהיא</td></tr><tr><td><code>hunch review --confirm &lt;id&gt; --severity blocking</code></td><td>מאשרת כלל ומאפשרת לו לחסום</td></tr><tr><td><code>hunch review --accept &lt;id&gt;</code></td><td>מקבלת החלטה, ומאפשרת לה לעצור שינוי שמחזיר את מה שהיא דחתה</td></tr><tr><td><code>hunch review --unconfirm &lt;id&gt;</code></td><td>מבטלת את האישור שלכם</td></tr><tr><td><code>hunch review --reject &lt;id&gt;</code></td><td>זורקת טיוטה של החלטה</td></tr></tbody></table></div>
+<p>בכל אחת מהן Hunch מציג את הרשומה ומבקש להקליד את המזהה שלה.</p>
+<h2 id="why-your-assistant-cant-do-it">למה העוזר לא יכול לעשות את זה<a class="anchor" href="#why-your-assistant-cant-do-it" aria-label="קישור אל למה העוזר לא יכול לעשות את זה">#</a></h2>
+<p>הפקודות האלה דורשות אדם. כשעוזר או סקריפט מריץ אחת מהן, היא נעצרת שם:</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch review --confirm con_0442e056c6">העתקה</button><pre tabindex="0"><code><i>$</i> <b>hunch review --confirm con_0442e056c6</b>
+error: Only a person can approve a draft or countersign a record. Run this in your own terminal …</code></pre></div>
+<p>בצ'אט נחשבת רק ההודעה שהקלדתם בעצמכם. הרשימה המלאה נמצאת בעמוד <a href="/he/docs/person-actions">אילו פעולות דורשות אדם</a>.</p>
+<p>אם מעיק להקליד מזהה בכל פעם, אפשר ליצור token ל-shell שלכם. מריצים בטרמינל:</p>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>hunch person-token init</code></pre></div>
+<p>הוא מוצג פעם אחת. שמים אותו במשתנה <code>HUNCH_PERSON_TOKEN</code> ב-shell שרק אתם משתמשים בו. עוזר שיכול לקרוא אותו יוכל לאשר בשמכם, ולכן לא שמים אותו בפרויקט או בהגדרות של העוזר.</p>
+<h2 id="in-a-team">בצוות<a class="anchor" href="#in-a-team" aria-label="קישור אל בצוות">#</a></h2>
+<p>כולם יכולים לאשר, עד שהפרויקט קובע מי. אישור שייך לטקסט המדויק. אם אתם משנים את הניסוח בעצמכם, הוא נשאר; אם עוזר משנה החלטה מאושרת, האישור מתבטל ומבקשים מכם לאשר שוב. כדי להתנגד לכלל מאושר, משתמשים ב-<code>hunch challenge &lt;id&gt; --reason &quot;...&quot;</code>. הכלל נשאר בתוקף עד שאדם מחליט.</p>
+<h3 id="who-may-sign">מי רשאי לאשר<a class="anchor" href="#who-may-sign" aria-label="קישור אל מי רשאי לאשר">#</a></h3>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>hunch signoff --approvers dana@example.com,lior@example.com</code></pre></div>
+<p>מכאן והלאה רק דנה וליאור מאשרים את מה שתקף לכל הפרויקט. משתמשים בכתובת שיש לכל אחד מהם ב-<code>git config user.email</code>. הכתובת <code>*@example.com</code> פירושה כל מי שבחברה הזאת. עושים commit ל-<code>.hunch/config.json</code>, וזה תקף לכל הצוות.</p>
+<div class="tbl" tabindex="0" role="region" aria-label="פקודה, מה היא עושה"><table><thead><tr><th scope="col">פקודה</th><th scope="col">מה היא עושה</th></tr></thead><tbody><tr><td><code>hunch signoff --approvers</code></td><td>מראה מי רשאי לאשר</td></tr><tr><td><code>hunch signoff --approvers &lt;list&gt;</code></td><td>קובעת מי רשאי לאשר</td></tr><tr><td><code>hunch signoff --approvers none</code></td><td>מאפשרת שוב לכולם לאשר</td></tr></tbody></table></div>
+<p>כל אדם יכול ליצור את הרשימה הראשונה. אחרי זה רק מי שנמצא בה יכול לשנות אותה. עוזר אף פעם לא יכול.</p>
+<p>כל השאר עובדים כרגיל. הכללים שהם שומרים הם טיוטות: הם מזהירים, ולא עוצרים כלום. כשהם מנסים לאשר, שום דבר לא משתנה, ו-Hunch אומר להם מי מאשר:</p>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>error: dana@example.com or lior@example.com sign for this project, and Git here says kim@example.com; nothing was changed, and it waits for them</code></pre></div>
+<p>מה שמחכה מופיע אצל דנה וליאור ב-<code>hunch</code> וב-<code>hunch signoff</code>, ברגע שהוא מגיע לעותק שלהם של הפרויקט. הפקודה <code>hunch why &lt;id&gt;</code> מראה מי אישר. רשומות פרטיות לא צריכות אף אחד אחר: את שלכם אתם מאשרים בעצמכם. כשמשתפים אחת, היא שוב מחכה לדנה או לליאור.</p>
+<p>מה שאושר לפני שהרשימה נוצרה נשאר מאושר.</p>
+<p><strong>מה זה מוכיח.</strong> כל אחד יכול לרשום ב-Git כל כתובת, ולכן במחשב עצמו הרשימה מונעת טעויות, לא רמאות. <a href="/he/docs/hunch-guard#who-may-sign">הבדיקה של ה-pull request</a> משווה כל שינוי לרשימה שב-branch הראשי, אבל גם היא מאמינה לשמות שהיא מוצאת. אם אתם צריכים ודאות, דרשו גם סקירה ב-GitHub מהאנשים האלה על התיקייה <code>.hunch/</code>.</p>
+<h2 id="limits">מגבלות<a class="anchor" href="#limits" aria-label="קישור אל מגבלות">#</a></h2>
+<p>אישור בצ'אט עובד כשהעוזר מעביר את ההודעות שלכם ל-Hunch, כמו ש-Claude Code עושה. הוא לא עובד עם <code>hunch firmness off</code>. הטרמינל תמיד עובד. שאלה בצ'אט נשארת פתוחה 12 שעות. לכל שיחה יש רשימת שאלות משלה, כך ששתיים יכולות לחכות זו לצד זו.</p>
+<h2 id="common-problems">בעיות נפוצות<a class="anchor" href="#common-problems" aria-label="קישור אל בעיות נפוצות">#</a></h2>
+<p><strong>מופיע &quot;Nobody can sign for this project until its list of approvers is mended&quot;.</strong> אי אפשר לקרוא את הרשימה שב-<code>.hunch/config.json</code>, ו-Hunch לא מנחש. תקנו את הקובץ, או החזירו מ-Git את הגרסה התקינה האחרונה. הפקודה <code>hunch</code> אומרת מה לא תקין בו.</p>
+<p><strong>אתם ברשימה ועדיין לא יכולים לאשר.</strong> בדקו את <code>git config user.email</code> בפרויקט הזה. זו צריכה להיות הכתובת שמופיעה ברשימה.</p>
+<p><strong>עניתי ולא קרה כלום.</strong> Hunch מקבל רק תשובות ברורות. כשתשובה שבאה מיד אחרי השאלה לא הייתה ברורה, הוא אומר זאת לעוזר, כדי שישאל שוב. שום דבר לא נרשם על סמך ניחוש. ליתר ביטחון, עונים עם המזהה מהשאלה: <code>con_0442e056c6 apply</code>.</p>
+<p><strong>הפקודה <code>hunch signoff</code> רק מדפיסה רשימה.</strong> היא לא הופעלה בטרמינל שאפשר להקליד בו.</p>
+<nav class="turn" aria-label="עוד עמודים"><a href="/he/docs/ask-hunch"><span>הקודם</span>לשאול את Hunch</a><a class="next" href="/he/docs/veto"><span>הבא</span>הווטו</a></nav>
+<p class="edit">לגרסה 2.4.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/he/features/sign-off.md">העמוד ב-GitHub</a></p>
+</main>
+<nav class="toc" aria-label="בעמוד הזה"><h2>בעמוד הזה</h2><a href="#what-needs-you">מה מחכה לכם</a><a href="#in-chat">בצ'אט</a><a href="#is-it-still-right">זה עדיין נכון?</a><a href="#in-the-terminal">בטרמינל</a><a href="#why-your-assistant-cant-do-it">למה העוזר לא יכול לעשות את זה</a><a href="#in-a-team">בצוות</a><a href="#limits">מגבלות</a><a href="#common-problems">בעיות נפוצות</a></nav>
+</div>
+<footer><div class="wrap"><span>© Hunch. הזיכרון של הפרויקט שלכם.</span><span><a href="/he">דף הבית</a> · <a href="/he/changelog">יומן שינויים</a> · <a href="/compare">השוואה</a> · <a href="/he/docs/privacy">פרטיות</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>

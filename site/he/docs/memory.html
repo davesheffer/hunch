@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<!-- Written by `npm run docs:site` from docs/he/features/memory.md. Change that file and run it again. -->
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>זיכרון — התיעוד של Hunch</title>
+<meta name="description" content="שומר החלטות, כללים, באגים וממצאים." />
+<meta property="og:title" content="זיכרון" />
+<meta property="og:description" content="שומר החלטות, כללים, באגים וממצאים." />
+<meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
+<link rel="canonical" href="https://www.hunchmemory.com/he/docs/memory" />
+<link rel="alternate" hreflang="en" href="https://www.hunchmemory.com/docs/memory" />
+<link rel="alternate" hreflang="he" href="https://www.hunchmemory.com/he/docs/memory" />
+<link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Hebrew:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/brand.css" />
+<link rel="stylesheet" href="/navigation.css" />
+<link rel="stylesheet" href="/night.css" />
+<link rel="stylesheet" href="/docs.css" />
+<script defer src="/navigation.js"></script>
+<script defer src="/docs.js"></script>
+</head>
+<body class="docs">
+<a class="skip" href="#main">מעבר לתוכן</a>
+<nav class="nav" aria-label="ראשי">
+  <div class="wrap nav-in">
+    <a class="brand" href="/he"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+    <div class="nav-links">
+      <a href="/he#how" class="hide-s">איך זה עובד</a>
+      <a href="/he#signoff" class="hide-s">אישורים</a>
+      <a href="/he/docs" class="hide-xs" aria-current="true">תיעוד</a>
+      <a href="/he/blog" class="hide-xs">בלוג</a>
+      <a href="/he/changelog" class="hide-s">יומן שינויים</a>
+      <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a href="/docs/memory" lang="en" hreflang="en">English</a>
+      <a class="btn" href="/he#start">מתחילים</a>
+    </div>
+  </div>
+</nav>
+<div class="shell">
+<aside class="side"><button type="button" class="find"><span>חיפוש בתיעוד</span><kbd>/</kbd></button>
+<details class="menu"><summary>זיכרון</summary><nav aria-label="התיעוד">
+<a class="top" href="/he/docs">סקירה</a>
+<div class="group"><h2>מתחילים כאן</h2><a href="/he/docs/start">מתחילים בחמש דקות</a><a href="/he/docs/how-it-fits">איך הכול מתחבר</a></div>
+<div class="group"><h2>החלקים</h2><a href="/he/docs/memory" aria-current="page">זיכרון</a><a href="/he/docs/thinking">מחשבות פתוחות</a><a href="/he/docs/assistant-help">עזרה לעוזר</a><a href="/he/docs/ask-hunch">לשאול את Hunch</a><a href="/he/docs/sign-off">אישור</a><a href="/he/docs/veto">הווטו</a><a href="/he/docs/hunch-guard">Hunch Guard</a><a href="/he/docs/tasks">משימות</a><a href="/he/docs/team">צוות</a><a href="/he/docs/plugin">התקנה אחת לכל הפרויקטים</a><a href="/he/docs/private-work">עבודה פרטית</a><a href="/he/docs/quiet-git">Git שקט</a><a href="/he/docs/dna-and-footprint">ה-DNA של הפרויקט וטביעת הרגל</a><a href="/he/docs/designs-and-documents">תכנונים ומסמכים</a><a href="/he/docs/smart-testing">בדיקות חכמות</a><a href="/he/docs/policies">מדיניות</a><a href="/he/docs/health-and-care">תקינות ותחזוקה</a><a href="/he/docs/devops">קבצי DevOps</a><a href="/he/docs/state-server">שרת המצב</a></div>
+<div class="group"><h2>כשמחפשים משהו</h2><a href="/he/docs/settings">הגדרות</a><a href="/docs/reference">רשימה מלאה</a><a href="/he/docs/person-actions">אילו פעולות דורשות אדם</a><a href="/he/docs/rule-lifecycle">החיים של כלל</a><a href="/he/docs/privacy">פרטיות</a></div>
+</nav></details></aside>
+<main id="main" tabindex="-1">
+<p class="where">החלקים</p>
+<h1 id="memory">זיכרון<a class="anchor" href="#memory" aria-label="קישור אל זיכרון">#</a></h1>
+<p>מה שלומדים בפרויקט נשמר ב-Hunch, כדי שאף אחד לא יצטרך להסביר את זה פעמיים.</p>
+<div class="tbl" tabindex="0" role="region" aria-label="סוג, דוגמה"><table><thead><tr><th scope="col">סוג</th><th scope="col">דוגמה</th></tr></thead><tbody><tr><td>החלטה</td><td>&quot;ה-sessions נשארים בשרת&quot;, עם הסיבה ומה שנדחה</td></tr><tr><td>כלל</td><td>&quot;תאריכים מעוצבים עם Intl, בלי ספריית תאריכים&quot;</td></tr><tr><td>באג</td><td>&quot;מחירים הוצגו עם ספרה עשרונית אחת&quot;, עם הסיבה והתיקון</td></tr><tr><td>ממצא</td><td>&quot;התשלום מקבל כמות שלילית&quot;, נצפה ועוד לא תוקן</td></tr></tbody></table></div>
+<p><a href="/he/docs/thinking">מחשבה פתוחה</a> נשמרת בנפרד מכל אלה, כי עוד לא הסכימו עליה.</p>
+<h2 id="when-you-use-it">מתי משתמשים<a class="anchor" href="#when-you-use-it" aria-label="קישור אל מתי משתמשים">#</a></h2>
+<ul><li>בחרתם בין שתי דרכים ולא רוצים לנהל את הדיון שוב.</li><li>תיקנתם את העוזר ורוצים שזה יתפוס גם בפעם הבאה.</li><li>ראיתם בעיה שלא שייכת לעבודה של היום.</li><li>הצטרפתם לפרויקט ורוצים לדעת למה הדברים הם כמו שהם.</li></ul>
+<h2 id="in-chat">בצ'אט<a class="anchor" href="#in-chat" aria-label="קישור אל בצ'אט">#</a></h2>
+<p>אומרים את זה במילים שלכם. העוזר בוחר את הסוג המתאים.</p>
+<blockquote><p>תשמור כהחלטה: הסכום הכולל בתשלום מעוגל ל-5 סנט. כשעיגלנו כל פריט בנפרד הייתה סטייה של כמה סנטים.</p></blockquote>
+<blockquote><p>לא משתמשים כאן בספריית תאריכים, אף פעם. תזכור את זה.</p></blockquote>
+<blockquote><p>תרשום שהתשלום מקבל כמות שלילית. נתקן את זה אחר כך.</p></blockquote>
+<p>ב-Claude Code כלל נשמר בלי צעד נוסף. העוזר מסיים את התשובה בשורה אחת, ו-Hunch שומר אותה כטיוטה עד ש<a href="/he/docs/sign-off">מאשרים אותה</a>:</p>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>Hunch rule: Dates are formatted with Intl, without a date library. Why: the last one doubled the bundle (src)</code></pre></div>
+<p>בסוגריים כתוב על מה הכלל חל: קובץ או תיקייה, כמה מהם (<code>src/pay.js and src/queue.js</code>), או <code>everywhere</code>. אם Hunch לא מצליח להבין את המקום, הוא שואל את העוזר ולא מחיל את הכלל על כל הפרויקט.</p>
+<p>נתיב מתייחס לתיקייה שעובדים בה. אם מפעילים את העוזר או את הטרמינל בתוך <code>packages/api</code>, אז <code>src/config.ts</code> ו-<code>src/**</code> הם אלה של החבילה הזאת. זה נכון גם למה ששומרים וגם למה ששואלים. נתיב שקיים רק בשורש ה-repository מתייחס לזה שבשורש. אם שניהם קיימים, Hunch לוקח את זה שבתיקייה שלכם, אומר זאת, ומסביר איך לציין את האחר.</p>
+<p>להחלטה חשובה כותבים <code>/capture</code> ב-Claude Code, או מבקשים שיראיינו אתכם עליה. העוזר שואל אז שאלה אחת בכל פעם: מה הסיבה, מה היו החלופות, מה יישבר.</p>
+<p>גם commits נזכרים. כשעושים commit, Hunch מכין טיוטה של החלטה מההודעה ומהשינוי. הודעת commit שמסבירה למה נותנת טיוטה טובה. שינוי קטן עם הודעה כמו &quot;tweak&quot; לא משאיר אחריו כלום.</p>
+<h2 id="in-the-terminal">בטרמינל<a class="anchor" href="#in-the-terminal" aria-label="קישור אל בטרמינל">#</a></h2>
+<div class="code"><button type="button" class="copy" data-copy="hunch new decision --title &quot;Sessions stay on the server&quot; \
+hunch record-constraint &quot;Dates are formatted with Intl, without a date library&quot; \
+hunch new finding --title &quot;Slow start&quot; --text &quot;The first page takes 4 s.&quot; --file src/checkout.js">העתקה</button><pre tabindex="0"><code><i>$</i> <b>hunch new decision --title &quot;Sessions stay on the server&quot; \</b>
+    --text &quot;A session lives on the server and is ended there. The browser only keeps its id.&quot; \
+    --rejected &quot;Signed tokens in the browser: they stay valid until they expire&quot; \
+    --feature sessions --file src/session.js
+✓ added decision dec_4729ea9f4a (unconfirmed).
+
+<i>$</i> <b>hunch record-constraint &quot;Dates are formatted with Intl, without a date library&quot; \</b>
+    --scope &quot;src/**&quot; --forbid-dep moment,dayjs
+
+<i>$</i> <b>hunch new finding --title &quot;Slow start&quot; --text &quot;The first page takes 4 s.&quot; --file src/checkout.js</b>
+✓ added finding fnd_92e85ab332</code></pre></div>
+<p>האפשרות <code>--scope</code> קובעת על אילו קבצים הכלל חל. סימן <code>!</code> בהתחלה מוציא קבצים: <code>--scope &quot;src/**,!src/old/**&quot;</code>.</p>
+<p>האפשרות <code>--feature</code> נותנת להחלטה נושא. לכל נושא יש החלטה נוכחית אחת, כך ששתי החלטות לא יכולות לסתור זו את זו:</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch new decision --title &quot;Cart kept for a week&quot; --text &quot;A cart is kept for 7 days.&quot; --feature cart-life">העתקה</button><pre tabindex="0"><code><i>$</i> <b>hunch new decision --title &quot;Cart kept for a week&quot; --text &quot;A cart is kept for 7 days.&quot; --feature cart-life</b>
+error: topic &quot;cart-life&quot; already has a live decision: dec_e290237499 (&quot;Cart kept for a day&quot;). To replace it: add `--supersedes dec_e290237499`</code></pre></div>
+<p>עם <code>--supersedes</code> ההחלטה החדשה מקבלת את הנושא, והישנה הופכת להיסטוריה.</p>
+<p>בלי נושא, Hunch שואל. כשהחלטה חדשה בוחרת במה שהחלטה אחרת על אותו קובץ דחתה, הוא מציין את ההחלטה האחרת ואת הפקודה שמחליפה אותה. הפקודות <code>hunch sync</code> ו-<code>hunch drift</code> ממשיכות להזכיר את השתיים עד שאחת מחליפה את השנייה, או עד שלכל אחת יש נושא משלה.</p>
+<h2 id="change-your-mind">שיניתם את דעתכם<a class="anchor" href="#change-your-mind" aria-label="קישור אל שיניתם את דעתכם">#</a></h2>
+<p>שום דבר לא נדרס. התשובה הישנה נשארת לקריאה כהיסטוריה.</p>
+<div class="tbl" tabindex="0" role="region" aria-label="מה רוצים, פקודה"><table><thead><tr><th scope="col">מה רוצים</th><th scope="col">פקודה</th></tr></thead><tbody><tr><td>לתקן את הניסוח</td><td><code>hunch edit &lt;id&gt; --text &quot;...&quot;</code></td></tr><tr><td>להקל על מציאת זיכרון שכתוב בשפה אחרת</td><td><code>hunch edit &lt;id&gt; --english &quot;&lt;one line&gt;&quot;</code>. העוזר רשאי להוסיף את השורה, ו-<code>hunch sync</code> מציין את הרשומות שאין להן</td></tr><tr><td>לקשר לקובץ או לנושא</td><td><code>hunch link &lt;id&gt; --add-file src/cart.js</code></td></tr><tr><td>להחליף החלטה ישנה בחדשה</td><td><code>hunch new decision --supersedes &lt;old&gt; --title &quot;...&quot; --text &quot;...&quot;</code></td></tr><tr><td>לציין שהחלטה שמורה אחת החליפה אחרת</td><td><code>hunch supersede &lt;old&gt; --by &lt;new&gt;</code></td></tr><tr><td>להוציא רשומה משימוש</td><td><code>hunch remove &lt;id&gt; --reason &quot;...&quot;</code></td></tr><tr><td>להחזיר אותה</td><td><code>hunch restore &lt;id&gt;</code></td></tr><tr><td>לומר שכלל שגוי</td><td><code>hunch challenge &lt;id&gt; --reason &quot;...&quot;</code></td></tr></tbody></table></div>
+<div class="code"><button type="button" class="copy" data-copy="hunch why src/checkout.js">העתקה</button><pre tabindex="0"><code><i>$</i> <b>hunch why src/checkout.js</b>
+DECISIONS:
+  • dec_a97788f0df [accepted] Cart kept for a week
+      A cart is kept for 7 days.
+  • dec_e290237499 [superseded → dec_a97788f0df] Cart kept for a day
+      A cart is kept for 24 hours.</code></pre></div>
+<p>חלק מהפעולות האלה דורשות אדם אחרי שרשומה אושרה. פרטים בעמוד <a href="/he/docs/sign-off">אישור</a>.</p>
+<h2 id="from-what-you-already-have">ממה שכבר יש לכם<a class="anchor" href="#from-what-you-already-have" aria-label="קישור אל ממה שכבר יש לכם">#</a></h2>
+<ul><li><strong>היסטוריית Git:</strong> הפקודה <code>hunch backfill --since 90d</code> מכינה טיוטות של החלטות מ-commits קודמים.</li><li><strong>סקירות של pull requests:</strong> הפקודה <code>hunch review-memory auto --repository acme/shop --dry-run</code> מחפשת הערות סקירה שיכולות להפוך לכללים. היא משתמשת בעוזר שלכם.</li><li><strong>הערות בקוד:</strong> אחרי <code>hunch-why:</code> או <code>hunch-rule:</code> בהערה, הפקודה <code>hunch capture-comments</code> שומרת את הטקסט.</li><li><strong>מסמכי החלטות:</strong> ראו <a href="/he/docs/designs-and-documents">עיצובים ומסמכים</a>.</li></ul>
+<h2 id="in-a-team">בצוות<a class="anchor" href="#in-a-team" aria-label="קישור אל בצוות">#</a></h2>
+<p>הרשומות נכנסות ל-commit יחד עם הקוד, או נשמרות ב<a href="/he/docs/team">זיכרון משותף</a>. כששני אנשים משנים את אותה רשומה בו-זמנית, Hunch ממזג את מה שאפשר ושואל על השאר.</p>
+<h2 id="in-any-language">בכל שפה<a class="anchor" href="#in-any-language" aria-label="קישור אל בכל שפה">#</a></h2>
+<p>מדברים עם העוזר בשפה שלכם. מה שהוא שומר נשאר במילים שלכם, עם שורה אחת באנגלית לצידן, כך שגם חבר צוות ששואל באנגלית ימצא את זה. וכשכותבים בשפה אחרת, העוזר מקבל הנחיה לחפש גם באנגלית, כי המילים שלכם לבדן לא ימצאו כלל שנשמר באנגלית. ברשומות מלפני גרסה 2.3 אין שורה כזאת. כדי להוסיף אותה לרשומה חשובה, מבקשים מהעוזר לשמור אותה שוב.</p>
+<h2 id="limits">מגבלות<a class="anchor" href="#limits" aria-label="קישור אל מגבלות">#</a></h2>
+<ul><li>טיוטה שנוצרה מ-commit יודעת רק מה שכתוב ב-commit. היא מסומנת כלא ודאית.</li><li>אין ל-Hunch דעה אם החלטה טובה או אם רשומה נכונה. הוא מראה מי כתב אותה ואם אדם אישר אותה.</li><li>רשומת באג אי אפשר להסיר. אפשר לערוך אותה.</li></ul>
+<h2 id="common-problems">בעיות נפוצות<a class="anchor" href="#common-problems" aria-label="קישור אל בעיות נפוצות">#</a></h2>
+<p><strong>שום דבר לא נשמר מה-commit שלי.</strong> שינויים קטנים בלי הסבר מדולגים. כתבו בהודעת ה-commit למה, או שמרו את ההחלטה בעצמכם.</p>
+<p><strong>הרשומה לא נמצאת ב-Git.</strong> בפרויקט חדש היא מצטרפת ל-commit הבא שלכם. ראו <a href="/he/docs/quiet-git">Git שקט</a>.</p>
+<p><strong>ברשומה כתוב <code>[secret]</code>.</strong> בטקסט היה משהו שנראה כמו סיסמה או מפתח. Hunch השמיט אותו והודיע לכם. זה נכון לכל מה שהוא שומר: מה שאומרים בצ'אט, מה שמקלידים, הודעות commit והפלט של בדיקה שנכשלה. רשומה מגרסה קודמת נשארת כמו שהייתה, ולכן אם יש מפתח באחת כזאת, החליפו את המפתח.</p>
+<p><strong>מופיעה האזהרה &quot;publication risk&quot;.</strong> ברשומה יש נתיב במחשב שלכם או אחת מ<a href="/he/docs/settings#words-that-should-not-be-published">המילים שהגדרתם</a>, והיא עומדת להיכנס ל-commit. שנו את הטקסט, או <a href="/he/docs/private-work">שמרו אותה כפרטית</a>.</p>
+<nav class="turn" aria-label="עוד עמודים"><a href="/he/docs/how-it-fits"><span>הקודם</span>איך הכול מתחבר</a><a class="next" href="/he/docs/thinking"><span>הבא</span>מחשבות פתוחות</a></nav>
+<p class="edit">לגרסה 2.4.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/he/features/memory.md">העמוד ב-GitHub</a></p>
+</main>
+<nav class="toc" aria-label="בעמוד הזה"><h2>בעמוד הזה</h2><a href="#when-you-use-it">מתי משתמשים</a><a href="#in-chat">בצ'אט</a><a href="#in-the-terminal">בטרמינל</a><a href="#change-your-mind">שיניתם את דעתכם</a><a href="#from-what-you-already-have">ממה שכבר יש לכם</a><a href="#in-a-team">בצוות</a><a href="#in-any-language">בכל שפה</a><a href="#limits">מגבלות</a><a href="#common-problems">בעיות נפוצות</a></nav>
+</div>
+<footer><div class="wrap"><span>© Hunch. הזיכרון של הפרויקט שלכם.</span><span><a href="/he">דף הבית</a> · <a href="/he/changelog">יומן שינויים</a> · <a href="/compare">השוואה</a> · <a href="/he/docs/privacy">פרטיות</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>

@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<!-- Written by `npm run docs:site` from docs/he/README.md. Change that file and run it again. -->
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>התיעוד של Hunch</title>
+<meta name="description" content="מה Hunch עושה ואיך משתמשים בו, חלק אחר חלק: זיכרון, אישורים, שמירה על כללים, צוותים, הגדרות וכל הפקודות." />
+<meta property="og:title" content="התיעוד של Hunch" />
+<meta property="og:description" content="מה Hunch עושה ואיך משתמשים בו, חלק אחר חלק: זיכרון, אישורים, שמירה על כללים, צוותים, הגדרות וכל הפקודות." />
+<meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
+<link rel="canonical" href="https://www.hunchmemory.com/he/docs" />
+<link rel="alternate" hreflang="en" href="https://www.hunchmemory.com/docs" />
+<link rel="alternate" hreflang="he" href="https://www.hunchmemory.com/he/docs" />
+<link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Hebrew:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/brand.css" />
+<link rel="stylesheet" href="/navigation.css" />
+<link rel="stylesheet" href="/night.css" />
+<link rel="stylesheet" href="/docs.css" />
+<script defer src="/navigation.js"></script>
+<script defer src="/docs.js"></script>
+<script defer src="/dna-hero.js?v=night-2"></script>
+</head>
+<body class="docs docs-home">
+<a class="skip" href="#main">מעבר לתוכן</a>
+<nav class="nav" aria-label="ראשי">
+  <div class="wrap nav-in">
+    <a class="brand" href="/he"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+    <div class="nav-links">
+      <a href="/he#how" class="hide-s">איך זה עובד</a>
+      <a href="/he#signoff" class="hide-s">אישורים</a>
+      <a href="/he/docs" class="hide-xs" aria-current="page">תיעוד</a>
+      <a href="/he/blog" class="hide-xs">בלוג</a>
+      <a href="/he/changelog" class="hide-s">יומן שינויים</a>
+      <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a href="/docs" lang="en" hreflang="en">English</a>
+      <a class="btn" href="/he#start">מתחילים</a>
+    </div>
+  </div>
+</nav>
+<header class="masthead" data-pose="hero"><canvas id="dna" data-hold="hero" aria-hidden="true"></canvas><div class="wrap"><h1>התיעוד של Hunch</h1><p>מה עושה כל חלק ואיך משתמשים בו.</p><button type="button" class="find"><span>חיפוש בתיעוד</span><kbd>/</kbd></button><p class="ver">לגרסה 2.4.0</p></div></header>
+<div class="shell">
+<main id="main" tabindex="-1">
+<p><strong>זה הזיכרון של העוזרים שכותבים איתכם קוד.</strong></p>
+<ul><li><strong>הוא זוכר</strong> למה הקוד שלכם נראה כמו שהוא נראה: החלטות ומה שנדחה בדרך, באגים, כללים, בעיות פתוחות ומחשבות שעוד לא נסגרו.</li><li><strong>הוא מכוון</strong> את העוזר ונותן לו את החלק הנכון מהזיכרון ברגע הנכון: כששואלים משהו, וכשהוא עומד לשנות קובץ.</li><li><strong>הוא שומר</strong> על מה שהחלטתם: הוא מזהיר כששינוי מפר כלל או מחזיר משהו שדחיתם. אחרי שאדם אישר כלל, Hunch יכול לעצור שינוי כזה.</li></ul>
+<p>הזיכרון נמצא ב-repository שלכם ב-git, כקבצים. הוא עובד עם Claude Code, Codex, Cursor, VS Code עם Copilot, Windsurf, Antigravity וכל עוזר אחר שיודע להשתמש בכלי MCP. לא צריך חשבון.</p>
+<h2 id="hunch-documentation">מתחילים כאן<a class="anchor" href="#hunch-documentation" aria-label="קישור אל התיעוד של Hunch">#</a></h2>
+<div class="cards"><a class="card" href="/he/docs/start"><strong>מתחילים בחמש דקות</strong><span>מאפס ועד ההחלטה הראשונה שהעוזר מכיר. לעבודה לבד, לצוות ול-Claude Code בדפדפן</span></a><a class="card" href="/he/docs/how-it-fits"><strong>איך הכול מתחבר</strong><span>יום עבודה אחד של צוות קטן, ומה כל מילה אומרת</span></a></div>
+<h2 id="start-here">החלקים<a class="anchor" href="#start-here" aria-label="קישור אל מתחילים כאן">#</a></h2>
+<div class="cards"><a class="card" href="/he/docs/memory"><strong>זיכרון</strong><span>שומר החלטות, כללים, באגים וממצאים</span></a><a class="card" href="/he/docs/thinking"><strong>מחשבות פתוחות</strong><span>שומר את מה שעוד מתלבטים בו, בנפרד ממה שהוחלט</span></a><a class="card" href="/he/docs/assistant-help"><strong>עזרה לעוזר</strong><span>נותן לעוזר את הזיכרון הנכון, בלי שצריך לבקש</span></a><a class="card" href="/he/docs/ask-hunch"><strong>לשאול את Hunch</strong><span>עונה על שאלות על הקוד ועל ההיסטוריה שלו</span></a><a class="card" href="/he/docs/sign-off"><strong>אישור</strong><span>מאפשר לאדם לאשר, לשנות או לבטל את מה שנרשם</span></a><a class="card" href="/he/docs/veto"><strong>הווטו</strong><span>שם לב כששינוי מחזיר משהו שדחיתם</span></a><a class="card" href="/he/docs/hunch-guard"><strong>Hunch Guard</strong><span>בודק commits ו-pull requests</span></a><a class="card" href="/he/docs/tasks"><strong>משימות</strong><span>מראה מה Hunch עשה בכל עבודה</span></a><a class="card" href="/he/docs/team"><strong>צוות</strong><span>זיכרון אחד משותף לאנשים ולמחשבים</span></a><a class="card" href="/he/docs/plugin"><strong>התקנה אחת לכל הפרויקטים</strong><span>מביא את הזיכרון של כל פרויקט לכל שיחה ב-Claude Code, ומחבר בין הפרויקטים שלכם</span></a><a class="card" href="/he/docs/private-work"><strong>עבודה פרטית</strong><span>משאיר אצלכם זיכרון רגיש או כזה שעוד לא גמור</span></a><a class="card" href="/he/docs/quiet-git"><strong>Git שקט</strong><span>קובע איך הזיכרון נכנס להיסטוריה של git</span></a><a class="card" href="/he/docs/dna-and-footprint"><strong>ה-DNA של הפרויקט וטביעת הרגל</strong><span>כרטיס אחד: איך הפרויקט בנוי, למה, וכמה הזיכרון עולה</span></a><a class="card" href="/he/docs/designs-and-documents"><strong>תכנונים ומסמכים</strong><span>קורא את מסמכי התכנון וההחלטות שלכם, וכותב חדשים</span></a><a class="card" href="/he/docs/smart-testing"><strong>בדיקות חכמות</strong><span>מריץ את הבדיקות ששינוי יכול להשפיע עליהן, וזוכר כישלונות</span></a><a class="card" href="/he/docs/policies"><strong>מדיניות</strong><span>שומר על מבנה הקוד כמו שהחלטתם</span></a><a class="card" href="/he/docs/health-and-care"><strong>תקינות ותחזוקה</strong><span>מוצא מה שבור או לא מעודכן</span></a><a class="card" href="/he/docs/devops"><strong>קבצי DevOps</strong><span>אותו זיכרון, גם לקונטיינרים, ל-pipelines ולתשתיות</span></a><a class="card" href="/he/docs/state-server"><strong>שרת המצב</strong><span>משתף רשומות בין סוכנים שלא עובדים באותו repository</span></a></div>
+<h2 id="the-parts">כשמחפשים משהו<a class="anchor" href="#the-parts" aria-label="קישור אל החלקים">#</a></h2>
+<div class="cards"><a class="card" href="/he/docs/settings"><strong>הגדרות</strong><span>כל הגדרה, ברירת המחדל שלה ומה היא משנה</span></a><a class="card" href="/docs/reference" hreflang="en"><strong>רשימה מלאה</strong><span>כל הפקודות וכל הכלים של העוזר</span></a><a class="card" href="/he/docs/person-actions"><strong>אילו פעולות דורשות אדם</strong><span>הרשימה המלאה, ואיך Hunch בודק את זה</span></a><a class="card" href="/he/docs/rule-lifecycle"><strong>החיים של כלל</strong><span>טיוטה, פעיל, במחלוקת ומחוץ לשימוש</span></a><a class="card" href="/he/docs/privacy"><strong>פרטיות</strong><span>מה Hunch קורא, שומר ושולח, ואיך מוחקים</span></a></div>
+</main>
+
+</div>
+<footer><div class="wrap"><span>© Hunch. הזיכרון של הפרויקט שלכם.</span><span><a href="/he">דף הבית</a> · <a href="/he/changelog">יומן שינויים</a> · <a href="/compare">השוואה</a> · <a href="/he/docs/privacy">פרטיות</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>

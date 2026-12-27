@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<!-- Written by `npm run docs:site` from docs/he/features/hunch-guard.md. Change that file and run it again. -->
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Hunch Guard — התיעוד של Hunch</title>
+<meta name="description" content="בודק commits ו-pull requests." />
+<meta property="og:title" content="Hunch Guard" />
+<meta property="og:description" content="בודק commits ו-pull requests." />
+<meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
+<link rel="canonical" href="https://www.hunchmemory.com/he/docs/hunch-guard" />
+<link rel="alternate" hreflang="en" href="https://www.hunchmemory.com/docs/hunch-guard" />
+<link rel="alternate" hreflang="he" href="https://www.hunchmemory.com/he/docs/hunch-guard" />
+<link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Hebrew:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/brand.css" />
+<link rel="stylesheet" href="/navigation.css" />
+<link rel="stylesheet" href="/night.css" />
+<link rel="stylesheet" href="/docs.css" />
+<script defer src="/navigation.js"></script>
+<script defer src="/docs.js"></script>
+</head>
+<body class="docs">
+<a class="skip" href="#main">מעבר לתוכן</a>
+<nav class="nav" aria-label="ראשי">
+  <div class="wrap nav-in">
+    <a class="brand" href="/he"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+    <div class="nav-links">
+      <a href="/he#how" class="hide-s">איך זה עובד</a>
+      <a href="/he#signoff" class="hide-s">אישורים</a>
+      <a href="/he/docs" class="hide-xs" aria-current="true">תיעוד</a>
+      <a href="/he/blog" class="hide-xs">בלוג</a>
+      <a href="/he/changelog" class="hide-s">יומן שינויים</a>
+      <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a href="/docs/hunch-guard" lang="en" hreflang="en">English</a>
+      <a class="btn" href="/he#start">מתחילים</a>
+    </div>
+  </div>
+</nav>
+<div class="shell">
+<aside class="side"><button type="button" class="find"><span>חיפוש בתיעוד</span><kbd>/</kbd></button>
+<details class="menu"><summary>Hunch Guard</summary><nav aria-label="התיעוד">
+<a class="top" href="/he/docs">סקירה</a>
+<div class="group"><h2>מתחילים כאן</h2><a href="/he/docs/start">מתחילים בחמש דקות</a><a href="/he/docs/how-it-fits">איך הכול מתחבר</a></div>
+<div class="group"><h2>החלקים</h2><a href="/he/docs/memory">זיכרון</a><a href="/he/docs/thinking">מחשבות פתוחות</a><a href="/he/docs/assistant-help">עזרה לעוזר</a><a href="/he/docs/ask-hunch">לשאול את Hunch</a><a href="/he/docs/sign-off">אישור</a><a href="/he/docs/veto">הווטו</a><a href="/he/docs/hunch-guard" aria-current="page">Hunch Guard</a><a href="/he/docs/tasks">משימות</a><a href="/he/docs/team">צוות</a><a href="/he/docs/plugin">התקנה אחת לכל הפרויקטים</a><a href="/he/docs/private-work">עבודה פרטית</a><a href="/he/docs/quiet-git">Git שקט</a><a href="/he/docs/dna-and-footprint">ה-DNA של הפרויקט וטביעת הרגל</a><a href="/he/docs/designs-and-documents">תכנונים ומסמכים</a><a href="/he/docs/smart-testing">בדיקות חכמות</a><a href="/he/docs/policies">מדיניות</a><a href="/he/docs/health-and-care">תקינות ותחזוקה</a><a href="/he/docs/devops">קבצי DevOps</a><a href="/he/docs/state-server">שרת המצב</a></div>
+<div class="group"><h2>כשמחפשים משהו</h2><a href="/he/docs/settings">הגדרות</a><a href="/docs/reference">רשימה מלאה</a><a href="/he/docs/person-actions">אילו פעולות דורשות אדם</a><a href="/he/docs/rule-lifecycle">החיים של כלל</a><a href="/he/docs/privacy">פרטיות</a></div>
+</nav></details></aside>
+<main id="main" tabindex="-1">
+<p class="where">החלקים</p>
+<h1 id="hunch-guard">Hunch Guard<a class="anchor" href="#hunch-guard" aria-label="קישור אל Hunch Guard">#</a></h1>
+<p>בודק שינוי מול הכללים שלכם, ומול מה שדחיתם. הוא רץ כשעושים commit, ועל כל pull request.</p>
+<h2 id="when-you-use-it">מתי משתמשים בזה<a class="anchor" href="#when-you-use-it" aria-label="קישור אל מתי משתמשים בזה">#</a></h2>
+<ul><li>רוצים לתפוס כלל שנשבר לפני המיזוג.</li><li>חלק מהאנשים בצוות לא עובדים עם עוזר, או שאין להם Hunch.</li></ul>
+<h2 id="at-the-commit">בזמן ה-commit<a class="anchor" href="#at-the-commit" aria-label="קישור אל בזמן ה-commit">#</a></h2>
+<p>הפקודה <code>hunch init</code> מגדירה את זה. הבדיקה מזהירה ונותנת ל-commit לעבור. כשאף כלל לא קשור לשינוי, לא רואים כלום. כלל שחל על קובץ שהשתנה אבל אי אפשר לבדוק אותו מקבל שורה אחת. כדי לעצור commit ששובר כלל חוסם מאושר:</p>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>hunch init --enforce-strict</code></pre></div>
+<p>כדי לבדוק לפני ה-commit:</p>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>hunch check --working          <i># everything not committed yet</i>
+hunch check --base main        <i># a whole branch</i>
+hunch check --working --strict <i># fails when a signed blocking rule is broken</i></code></pre></div>
+<p>לבדה, <code>hunch check</code> בודקת את מה שנמצא ב-staging.</p>
+<p>בצ'אט שואלים: &quot;אפשר למזג את זה?&quot;</p>
+<h2 id="on-pull-requests">על pull requests<a class="anchor" href="#on-pull-requests" aria-label="קישור אל על pull requests">#</a></h2>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>hunch ci
+git add .github/workflows/hunch-guard.yml</code></pre></div>
+<p>הפקודה כותבת workflow של GitHub. הוא רץ על pull requests שמוכנים ל-review, ומגיב רק כשמשהו לא בסדר. הוא בודק שוב כשעושים push, כשה-pull request מקבל branch יעד אחר, וב-merge queue. כדי שהבדיקה תחייב, מסמנים את <code>hunch-guard</code> כבדיקת חובה (required) בהגדרות ה-repository ב-GitHub.</p>
+<h3 id="without-github-actions">בלי GitHub Actions<a class="anchor" href="#without-github-actions" aria-label="קישור אל בלי GitHub Actions">#</a></h3>
+<p>ב-GitLab, ב-Bitbucket, ב-Jenkins או בכל מקום אחר, מריצים פקודה אחת ב-job של ה-merge request. היא מכשילה את ה-job כשכלל חוסם מאושר נשבר. זה ה-job ל-GitLab:</p>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>hunch-guard:
+  image: node:22
+  rules:
+    - if: $CI_PIPELINE_SOURCE == &quot;merge_request_event&quot;
+  variables:
+    GIT_DEPTH: &quot;0&quot;
+  script:
+    - git fetch origin &quot;+refs/heads/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME:refs/remotes/origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME&quot;
+    - npx -y @davesheffer/hunch check --base &quot;origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME&quot; --strict --public-only</code></pre></div>
+<p>הפקודה צריכה את branch היעד ואת ההיסטוריה המשותפת לשני ה-branches. כשמשהו חסר, היא אומרת מה צריך להביא ונכשלת.</p>
+<h2 id="example">דוגמה<a class="anchor" href="#example" aria-label="קישור אל דוגמה">#</a></h2>
+<p>כלל שאדם אישר כחוסם, ושינוי ששובר אותו:</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch check --working --strict">העתקה</button><pre tabindex="0"><code><i>$</i> <b>hunch check --working --strict</b>
+⛔ [blocking] All JSON writes to .hunch/ must be atomic …
+   ✗ breaks it — src/store/notes.ts
+✗ 1 high-confidence blocking invariant(s) broken</code></pre></div>
+<p>הפקודה מסתיימת בשגיאה, ולכן ה-CI נכשל. ה-pull request מקבל את התגובה הזאת:</p>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>## ⛔ Hunch: 1 thing to fix before merging</code></pre></div>
+<p>שינוי שרק מחזיר משהו שנדחה, ושאף אחד לא אישר, מקבל הערה:</p>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>## Hunch: 1 thing worth a look
+- Goes back to an approach that was turned down: …</code></pre></div>
+<h2 id="what-fails-and-what-warns">מה מכשיל ומה רק מזהיר<a class="anchor" href="#what-fails-and-what-warns" aria-label="קישור אל מה מכשיל ומה רק מזהיר">#</a></h2>
+<div class="tbl" tabindex="0" role="region" aria-label="מצב, תוצאה"><table><thead><tr><th scope="col">מצב</th><th scope="col">תוצאה</th></tr></thead><tbody><tr><td>כלל חוסם מאושר נשבר, ו-Hunch יכול לראות את זה בשינוי</td><td>נכשל עם <code>--strict</code> ועל ה-pull request</td></tr><tr><td>השינוי שובר משהו שאדם אישר, וגם מוציא אותו מתוקף</td><td>נכשל עם <code>--strict</code> ועל ה-pull request</td></tr><tr><td>מי <a href="#who-may-sign">שלא רשאי לאשר</a> מאשר, משנה או מסיר כלל חוסם, או משנה את רשימת הרשאים</td><td>נכשל עם <code>--strict</code> ועל ה-pull request</td></tr><tr><td>אותו דבר בכלל שרק מזהיר</td><td>מוזכר</td></tr><tr><td>כלל מאושר חל על קובץ שהשתנה, אבל אי אפשר לבדוק אותו</td><td>מוזכר</td></tr><tr><td>כלל בטיוטה נשבר</td><td>מוזכר, עם הסימון &quot;nobody signed it yet&quot;</td></tr><tr><td>גישה שנדחתה חוזרת</td><td>מוזכר. נכשל רק כשאדם קיבל את ההחלטה כחוסמת</td></tr></tbody></table></div>
+<p>אומרים לעוזר כלל בצ'אט והוא שומר אותו, או כותבים כלל לבד בטרמינל עם <code>hunch record-constraint</code>. אפשר לבדוק כלל כשהוא מציין מה אסור: <code>--forbid-dep</code> לחבילות, <code>--forbid-symbol</code> לשמות בקוד, <code>--match</code> לקטע טקסט.</p>
+<h2 id="who-may-sign">מי רשאי לאשר<a class="anchor" href="#who-may-sign" aria-label="קישור אל מי רשאי לאשר">#</a></h2>
+<p>כשהפרויקט <a href="/he/docs/sign-off#who-may-sign">קובע מי רשאי לאשר</a>, הבדיקה משווה את השינוי לרשימה שב-branch שהוא נכנס אליו. שינוי לא יכול להוסיף לרשימה את מי שכתב אותו. השם מגיע מהרשומה, או מה-commit כשמוחקים כלל או משנים את הרשימה.</p>
+<ul><li>שינויים שנעשו באתר של GitHub נושאים את הכתובת ש-GitHub משתמש בה עבורכם, למשל <code>123+dana@users.noreply.github.com</code>. מוסיפים גם אותה לרשימה.</li><li>השמות הם מה ש-Git אומר, ו-Git מאמין לכולם. כדי להיות בטוחים, הופכים את הבדיקה הזאת לחובה ב-branch הראשי, ודורשים review מאותם אנשים עבור <code>.hunch/</code> עם קובץ <code>CODEOWNERS</code>.</li></ul>
+<h2 id="settings">הגדרות<a class="anchor" href="#settings" aria-label="קישור אל הגדרות">#</a></h2>
+<p>הפקודה <code>hunch firmness strict</code> עושה את אותו דבר צעד אחד קודם: השינוי של העוזר נדחה לפני שהוא נעשה. ראו <a href="/he/docs/assistant-help#how-firm-hunch-is">עזרה לעוזר</a>.</p>
+<h2 id="in-a-team">בצוות<a class="anchor" href="#in-a-team" aria-label="קישור אל בצוות">#</a></h2>
+<p>הבדיקה על ה-pull request רואה רק מה שנמצא ב-commit בתוך ה-repository. אם הזיכרון שלכם נמצא ב-repository אחר, הבדיקה אומרת את זה:</p>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>⚠ This project keeps its memory in another repository. Rules kept there were not checked.</code></pre></div>
+<p>כדי שהכללים ייבדקו שם, שומרים אותם ב-repository של הקוד. מוסיפים ל-<code>.hunch/config.json</code>:</p>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>{ &quot;memory&quot;: { &quot;home&quot;: &quot;overlay&quot;, &quot;public_kinds&quot;: [&quot;constraints&quot;] } }</code></pre></div>
+<p>כללים שתשמרו מעכשיו ייכנסו ל-commit עם הקוד, וכל השאר ילך ל-repository האחר.</p>
+<h2 id="common-problems">בעיות נפוצות<a class="anchor" href="#common-problems" aria-label="קישור אל בעיות נפוצות">#</a></h2>
+<p><strong>הבדיקה על ה-pull request עוברת למרות שכלל נשבר.</strong> מסתכלים על הכלל עם <code>hunch rules</code>. טיוטה רק מזהירה. כלל בלי משהו לחפש אפשר רק להזכיר.</p>
+<nav class="turn" aria-label="עוד עמודים"><a href="/he/docs/veto"><span>הקודם</span>הווטו</a><a class="next" href="/he/docs/tasks"><span>הבא</span>משימות</a></nav>
+<p class="edit">לגרסה 2.4.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/he/features/hunch-guard.md">העמוד ב-GitHub</a></p>
+</main>
+<nav class="toc" aria-label="בעמוד הזה"><h2>בעמוד הזה</h2><a href="#when-you-use-it">מתי משתמשים בזה</a><a href="#at-the-commit">בזמן ה-commit</a><a href="#on-pull-requests">על pull requests</a><a href="#example">דוגמה</a><a href="#what-fails-and-what-warns">מה מכשיל ומה רק מזהיר</a><a href="#who-may-sign">מי רשאי לאשר</a><a href="#settings">הגדרות</a><a href="#in-a-team">בצוות</a><a href="#common-problems">בעיות נפוצות</a></nav>
+</div>
+<footer><div class="wrap"><span>© Hunch. הזיכרון של הפרויקט שלכם.</span><span><a href="/he">דף הבית</a> · <a href="/he/changelog">יומן שינויים</a> · <a href="/compare">השוואה</a> · <a href="/he/docs/privacy">פרטיות</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>

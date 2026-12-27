@@ -10,6 +10,8 @@
 <meta property="og:description" content="Every setting, its default and its effect." />
 <meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
 <link rel="canonical" href="https://www.hunchmemory.com/docs/settings" />
+<link rel="alternate" hreflang="en" href="https://www.hunchmemory.com/docs/settings" />
+<link rel="alternate" hreflang="he" href="https://www.hunchmemory.com/he/docs/settings" />
 <link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -33,6 +35,7 @@
       <a href="/blog" class="hide-xs">Blog</a>
       <a href="/changelog" class="hide-s">Changelog</a>
       <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a href="/he/docs/settings" lang="he" hreflang="he">עברית</a>
       <a class="btn" href="/#start">Get started</a>
     </div>
   </div>
@@ -69,7 +72,7 @@
 <div class="tbl" tabindex="0" role="region" aria-label="Value, Effect"><table><thead><tr><th scope="col">Value</th><th scope="col">Effect</th></tr></thead><tbody><tr><td><code>off</code></td><td>Hunch stays silent during the conversation. Signing off in chat doesn't work either</td></tr><tr><td><code>advisory</code></td><td>Memory is shown. Nothing is stopped</td></tr><tr><td><code>firm</code></td><td>The rules that cover a file are also named, and the assistant is asked to run a check before it stops</td></tr><tr><td><code>strict</code></td><td>An edit that breaks a signed blocking rule is refused</td></tr></tbody></table></div>
 <div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch firmness strict       <i># for the project</i>
 hunch firmness off --here   <i># only for your copy, on this machine</i></code></pre></div>
-<p><code>hunch firmness strict --here</code> works the same way with every level. Choose the project's level with <code>--here</code> to follow the project again. While Hunch is off, <code>hunch</code> and <code>hunch sync</code> say so.</p>
+<p><code>--here</code> works with every level. Choose the project's level with <code>--here</code> to follow the project again. While Hunch is off, <code>hunch</code> and <code>hunch sync</code> say so.</p>
 <h3 id="approvers"><code>approvers</code><a class="anchor" href="#approvers" aria-label="Link to approvers">#</a></h3>
 <p>Who may sign what counts for the whole project: a list of Git e-mail addresses. <code>*@example.com</code> means everyone at that company. Default: no list, and everybody can sign. Set it with <code>hunch signoff --approvers</code>; see <a href="/docs/sign-off#who-may-sign">Who may sign</a>.</p>
 <div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>{

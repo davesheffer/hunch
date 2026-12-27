@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<!-- Written by `npm run docs:site` from docs/he/features/smart-testing.md. Change that file and run it again. -->
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>בדיקות חכמות — התיעוד של Hunch</title>
+<meta name="description" content="מריץ את הבדיקות ששינוי יכול להשפיע עליהן, וזוכר כישלונות." />
+<meta property="og:title" content="בדיקות חכמות" />
+<meta property="og:description" content="מריץ את הבדיקות ששינוי יכול להשפיע עליהן, וזוכר כישלונות." />
+<meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
+<link rel="canonical" href="https://www.hunchmemory.com/he/docs/smart-testing" />
+<link rel="alternate" hreflang="en" href="https://www.hunchmemory.com/docs/smart-testing" />
+<link rel="alternate" hreflang="he" href="https://www.hunchmemory.com/he/docs/smart-testing" />
+<link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Hebrew:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/brand.css" />
+<link rel="stylesheet" href="/navigation.css" />
+<link rel="stylesheet" href="/night.css" />
+<link rel="stylesheet" href="/docs.css" />
+<script defer src="/navigation.js"></script>
+<script defer src="/docs.js"></script>
+</head>
+<body class="docs">
+<a class="skip" href="#main">מעבר לתוכן</a>
+<nav class="nav" aria-label="ראשי">
+  <div class="wrap nav-in">
+    <a class="brand" href="/he"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+    <div class="nav-links">
+      <a href="/he#how" class="hide-s">איך זה עובד</a>
+      <a href="/he#signoff" class="hide-s">אישורים</a>
+      <a href="/he/docs" class="hide-xs" aria-current="true">תיעוד</a>
+      <a href="/he/blog" class="hide-xs">בלוג</a>
+      <a href="/he/changelog" class="hide-s">יומן שינויים</a>
+      <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a href="/docs/smart-testing" lang="en" hreflang="en">English</a>
+      <a class="btn" href="/he#start">מתחילים</a>
+    </div>
+  </div>
+</nav>
+<div class="shell">
+<aside class="side"><button type="button" class="find"><span>חיפוש בתיעוד</span><kbd>/</kbd></button>
+<details class="menu"><summary>בדיקות חכמות</summary><nav aria-label="התיעוד">
+<a class="top" href="/he/docs">סקירה</a>
+<div class="group"><h2>מתחילים כאן</h2><a href="/he/docs/start">מתחילים בחמש דקות</a><a href="/he/docs/how-it-fits">איך הכול מתחבר</a></div>
+<div class="group"><h2>החלקים</h2><a href="/he/docs/memory">זיכרון</a><a href="/he/docs/thinking">מחשבות פתוחות</a><a href="/he/docs/assistant-help">עזרה לעוזר</a><a href="/he/docs/ask-hunch">לשאול את Hunch</a><a href="/he/docs/sign-off">אישור</a><a href="/he/docs/veto">הווטו</a><a href="/he/docs/hunch-guard">Hunch Guard</a><a href="/he/docs/tasks">משימות</a><a href="/he/docs/team">צוות</a><a href="/he/docs/plugin">התקנה אחת לכל הפרויקטים</a><a href="/he/docs/private-work">עבודה פרטית</a><a href="/he/docs/quiet-git">Git שקט</a><a href="/he/docs/dna-and-footprint">ה-DNA של הפרויקט וטביעת הרגל</a><a href="/he/docs/designs-and-documents">תכנונים ומסמכים</a><a href="/he/docs/smart-testing" aria-current="page">בדיקות חכמות</a><a href="/he/docs/policies">מדיניות</a><a href="/he/docs/health-and-care">תקינות ותחזוקה</a><a href="/he/docs/devops">קבצי DevOps</a><a href="/he/docs/state-server">שרת המצב</a></div>
+<div class="group"><h2>כשמחפשים משהו</h2><a href="/he/docs/settings">הגדרות</a><a href="/docs/reference">רשימה מלאה</a><a href="/he/docs/person-actions">אילו פעולות דורשות אדם</a><a href="/he/docs/rule-lifecycle">החיים של כלל</a><a href="/he/docs/privacy">פרטיות</a></div>
+</nav></details></aside>
+<main id="main" tabindex="-1">
+<p class="where">החלקים</p>
+<h1 id="smart-testing">בדיקות חכמות<a class="anchor" href="#smart-testing" aria-label="קישור אל בדיקות חכמות">#</a></h1>
+<p>מריץ את הבדיקות ששינוי יכול להשפיע עליהן, והופך כישלונות לזיכרון.</p>
+<h2 id="run-fewer-tests">להריץ פחות בדיקות<a class="anchor" href="#run-fewer-tests" aria-label="קישור אל להריץ פחות בדיקות">#</a></h2>
+<p>קודם אומרים ל-Hunch איפה הבדיקות שלכם, ב-<code>.hunch/config.json</code>:</p>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>{ &quot;verify&quot;: { &quot;tests&quot;: &quot;test/*.test.js&quot;, &quot;command&quot;: &quot;node --test {files}&quot; } }</code></pre></div>
+<p>נותנים לו ללמוד פעם אחת איזו בדיקה נוגעת באיזה קובץ. זה מריץ את כל הבדיקות:</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch verify --refresh-map">העתקה</button><pre tabindex="0"><code><i>$</i> <b>hunch verify --refresh-map</b>
+▶ refreshing impact map: 2 test file(s) under V8 coverage
+  ✓ test/checkout.test.js  (3 files)
+  ✓ test/price.test.js  (1 files)</code></pre></div>
+<p>ואז, אחרי שינוי:</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch verify --list
+hunch verify">העתקה</button><pre tabindex="0"><code><i>$</i> <b>hunch verify --list</b>
+▶ 1 of 2 tests selected:
+  test/checkout.test.js  ← covers src/session.js (impact map); imports src/session.js
+
+<i>$</i> <b>hunch verify</b></code></pre></div>
+<p>האפשרות <code>--list</code> רק מראה מה נבחר. כש-Hunch לא בטוח, הוא מריץ הכול ואומר למה:</p>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>▶ FULL suite (2 tests): selection too broad (2 of 2 &gt; 60%)</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="פקודה, מה היא עושה"><table><thead><tr><th scope="col">פקודה</th><th scope="col">מה היא עושה</th></tr></thead><tbody><tr><td><code>hunch verify --base main</code></td><td>בוחרת בדיקות ל-branch שלם</td></tr><tr><td><code>hunch verify --full</code></td><td>מריצה הכול</td></tr></tbody></table></div>
+<h2 id="remember-failures">לזכור כישלונות<a class="anchor" href="#remember-failures" aria-label="קישור אל לזכור כישלונות">#</a></h2>
+<p>שמים <code>hunch test</code> לפני פקודת הבדיקות שלכם:</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch test npm test">העתקה</button><pre tabindex="0"><code><i>$</i> <b>hunch test npm test</b>
+✗ bug_8d67c6c8e4 &quot;Test failure: shows two decimals&quot; [medium] …
+✗ suite failed — 1 bug(s) captured</code></pre></div>
+<p>בפעם הבאה שמישהו נוגע בקוד הזה, העוזר שלו כבר יודע. כשהבדיקה שוב עוברת, הבאג מסומן כמתוקן:</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch test npm test">העתקה</button><pre tabindex="0"><code><i>$</i> <b>hunch test npm test</b>
+✓ bug_8d67c6c8e4 → fixed (test passing)</code></pre></div>
+<p>כדי לרשום באג בעצמכם:</p>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>hunch record-bug --test &quot;shows two decimals&quot; --message &quot;expected €5.00, got €5.0&quot;</code></pre></div>
+<p>בצ'אט: &quot;כבר ראינו את הכישלון הזה?&quot;</p>
+<h2 id="in-a-team">בצוות<a class="anchor" href="#in-a-team" aria-label="קישור אל בצוות">#</a></h2>
+<p>באגים משותפים כמו כל זיכרון אחר. נתיבים בתוך הפרויקט נשמרים בלי התיקייה שבה הוא נמצא במחשב שלכם. ועדיין, הודעה יכולה להכיל משהו פרטי אחר: קראו אותה לפני ה-commit, או הוסיפו <code>--private</code>.</p>
+<p>מפת הבדיקות נשארת במחשב שלכם. ב-CI מריצים את כל הבדיקות. ההרצה הקצרה היא בשבילכם, בזמן העבודה.</p>
+<h2 id="limits">מגבלות<a class="anchor" href="#limits" aria-label="קישור אל מגבלות">#</a></h2>
+<ul><li>המפה מיועדת לבדיקות שרצות עם Node. בשפות אחרות <code>hunch verify</code> לא יכולה לבחור, ומריצה הכול.</li><li>בדיקה שנכשלה נזכרת כסימפטום. את הסיבה מוסיפים אתם.</li></ul>
+<h2 id="common-problems">בעיות נפוצות<a class="anchor" href="#common-problems" aria-label="קישור אל בעיות נפוצות">#</a></h2>
+<p><strong>מופיע &quot;Found no test files&quot;.</strong> הבדיקות נמצאות במקום אחר מזה ש-Hunch חיפש בו. הגדירו את <code>verify.tests</code> ואת <code>verify.command</code>, כמו למעלה.</p>
+<p><strong>תמיד רצות כל הבדיקות.</strong> קובץ ששונה ואינו קוד, כמו קובץ הגדרות או עמוד ב-<code>docs/</code>, נחשב &quot;לא בטוח&quot;. הרשומות של Hunch עצמו וקובצי Markdown בשורש הפרויקט לא נחשבים כך. עשו קודם commit לקובץ הזה, ואז הריצו שוב.</p>
+<nav class="turn" aria-label="עוד עמודים"><a href="/he/docs/designs-and-documents"><span>הקודם</span>תכנונים ומסמכים</a><a class="next" href="/he/docs/policies"><span>הבא</span>מדיניות</a></nav>
+<p class="edit">לגרסה 2.4.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/he/features/smart-testing.md">העמוד ב-GitHub</a></p>
+</main>
+<nav class="toc" aria-label="בעמוד הזה"><h2>בעמוד הזה</h2><a href="#run-fewer-tests">להריץ פחות בדיקות</a><a href="#remember-failures">לזכור כישלונות</a><a href="#in-a-team">בצוות</a><a href="#limits">מגבלות</a><a href="#common-problems">בעיות נפוצות</a></nav>
+</div>
+<footer><div class="wrap"><span>© Hunch. הזיכרון של הפרויקט שלכם.</span><span><a href="/he">דף הבית</a> · <a href="/he/changelog">יומן שינויים</a> · <a href="/compare">השוואה</a> · <a href="/he/docs/privacy">פרטיות</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>

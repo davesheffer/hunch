@@ -33,7 +33,7 @@ con_0442e056c6 (4477) - apply, discard, change or archive?
 | **change** | You say what should be different. Your assistant proposes a new wording and asks again |
 | **archive** | It is put away and stays readable |
 
-For records that can't block, short everyday words do, in English or Hebrew: "yes", "yes, but not the third", or "keep the first, drop the second". For a blocking rule Hunch always asks once more. To take back the last answer, say "undo sign-off".
+For records that can't block, short everyday words do, in English or Hebrew: "yes", "yes, but not the third", or "keep the first, drop the second". A blocking rule takes the words from the table, in English, and Hunch always asks once more. To take back the last answer, say "undo sign-off".
 
 You don't have to wait for a session. Say "that rule about dates is out of date", and the same questions follow.
 

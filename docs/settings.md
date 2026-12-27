@@ -63,7 +63,7 @@ hunch firmness strict       # for the project
 hunch firmness off --here   # only for your copy, on this machine
 ```
 
-`hunch firmness strict --here` works the same way with every level. Choose the project's level with `--here` to follow the project again. While Hunch is off, `hunch` and `hunch sync` say so.
+`--here` works with every level. Choose the project's level with `--here` to follow the project again. While Hunch is off, `hunch` and `hunch sync` say so.
 
 ### `approvers`
 

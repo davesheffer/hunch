@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<!-- Written by `npm run docs:site` from docs/he/features/dna-and-footprint.md. Change that file and run it again. -->
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ה-DNA של הפרויקט וטביעת הרגל — התיעוד של Hunch</title>
+<meta name="description" content="כרטיס אחד: איך הפרויקט בנוי, למה, וכמה הזיכרון עולה." />
+<meta property="og:title" content="ה-DNA של הפרויקט וטביעת הרגל" />
+<meta property="og:description" content="כרטיס אחד: איך הפרויקט בנוי, למה, וכמה הזיכרון עולה." />
+<meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
+<link rel="canonical" href="https://www.hunchmemory.com/he/docs/dna-and-footprint" />
+<link rel="alternate" hreflang="en" href="https://www.hunchmemory.com/docs/dna-and-footprint" />
+<link rel="alternate" hreflang="he" href="https://www.hunchmemory.com/he/docs/dna-and-footprint" />
+<link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Hebrew:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/brand.css" />
+<link rel="stylesheet" href="/navigation.css" />
+<link rel="stylesheet" href="/night.css" />
+<link rel="stylesheet" href="/docs.css" />
+<script defer src="/navigation.js"></script>
+<script defer src="/docs.js"></script>
+</head>
+<body class="docs">
+<a class="skip" href="#main">מעבר לתוכן</a>
+<nav class="nav" aria-label="ראשי">
+  <div class="wrap nav-in">
+    <a class="brand" href="/he"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+    <div class="nav-links">
+      <a href="/he#how" class="hide-s">איך זה עובד</a>
+      <a href="/he#signoff" class="hide-s">אישורים</a>
+      <a href="/he/docs" class="hide-xs" aria-current="true">תיעוד</a>
+      <a href="/he/blog" class="hide-xs">בלוג</a>
+      <a href="/he/changelog" class="hide-s">יומן שינויים</a>
+      <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a href="/docs/dna-and-footprint" lang="en" hreflang="en">English</a>
+      <a class="btn" href="/he#start">מתחילים</a>
+    </div>
+  </div>
+</nav>
+<div class="shell">
+<aside class="side"><button type="button" class="find"><span>חיפוש בתיעוד</span><kbd>/</kbd></button>
+<details class="menu"><summary>ה-DNA של הפרויקט וטביעת הרגל</summary><nav aria-label="התיעוד">
+<a class="top" href="/he/docs">סקירה</a>
+<div class="group"><h2>מתחילים כאן</h2><a href="/he/docs/start">מתחילים בחמש דקות</a><a href="/he/docs/how-it-fits">איך הכול מתחבר</a></div>
+<div class="group"><h2>החלקים</h2><a href="/he/docs/memory">זיכרון</a><a href="/he/docs/thinking">מחשבות פתוחות</a><a href="/he/docs/assistant-help">עזרה לעוזר</a><a href="/he/docs/ask-hunch">לשאול את Hunch</a><a href="/he/docs/sign-off">אישור</a><a href="/he/docs/veto">הווטו</a><a href="/he/docs/hunch-guard">Hunch Guard</a><a href="/he/docs/tasks">משימות</a><a href="/he/docs/team">צוות</a><a href="/he/docs/plugin">התקנה אחת לכל הפרויקטים</a><a href="/he/docs/private-work">עבודה פרטית</a><a href="/he/docs/quiet-git">Git שקט</a><a href="/he/docs/dna-and-footprint" aria-current="page">ה-DNA של הפרויקט וטביעת הרגל</a><a href="/he/docs/designs-and-documents">תכנונים ומסמכים</a><a href="/he/docs/smart-testing">בדיקות חכמות</a><a href="/he/docs/policies">מדיניות</a><a href="/he/docs/health-and-care">תקינות ותחזוקה</a><a href="/he/docs/devops">קבצי DevOps</a><a href="/he/docs/state-server">שרת המצב</a></div>
+<div class="group"><h2>כשמחפשים משהו</h2><a href="/he/docs/settings">הגדרות</a><a href="/docs/reference">רשימה מלאה</a><a href="/he/docs/person-actions">אילו פעולות דורשות אדם</a><a href="/he/docs/rule-lifecycle">החיים של כלל</a><a href="/he/docs/privacy">פרטיות</a></div>
+</nav></details></aside>
+<main id="main" tabindex="-1">
+<p class="where">החלקים</p>
+<h1 id="project-dna-and-footprint">ה-DNA של הפרויקט וטביעת הרגל<a class="anchor" href="#project-dna-and-footprint" aria-label="קישור אל ה-DNA של הפרויקט וטביעת הרגל">#</a></h1>
+<p>כרטיס אחד לכל מי שחדש כאן: למה הפרויקט נראה כמו שהוא נראה, איך הצוות כותב, וכמה מקום Hunch עצמו תופס.</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch dna">העתקה</button><pre tabindex="0"><code><i>$</i> <b>hunch dna</b>
+🧬 shop
+
+  Why          12 decisions, 3 rules, 5 ideas turned down
+               · Prices are whole cents
+               · Sessions live in Postgres
+               · Dates are formatted with Intl
+
+  How          the latest commits read like this
+               · cart: round the total once, at the end
+               · checkout: keep the address when payment fails
+               · docs: how to run the tests on Windows
+               tests live in files like test/cart.test.js
+
+  Covered      14 of the 20 files your team changes most have a reason written down
+               missing: src/pay.js, src/tax.js, deploy/k8s/web.yaml
+
+  Footprint    about 3.8k tokens a conversation, and 43 with each further message</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="חלק, מה הוא מספר"><table><thead><tr><th scope="col">חלק</th><th scope="col">מה הוא מספר</th></tr></thead><tbody><tr><td>הסיבות (Why)</td><td>מה הוחלט, אילו כללים בתוקף וכמה רעיונות נדחו, עם ההחלטות החדשות ביותר</td></tr><tr><td>הסגנון (How)</td><td>דוגמאות אמיתיות לאיך הצוות כותב, מ-90 הימים האחרונים</td></tr><tr><td>הכיסוי (Covered)</td><td>לאילו מהקבצים שמשתנים הכי הרבה יש סיבה כתובה, ולאילו אין. עליהם הכי כדאי לדבר עכשיו</td></tr><tr><td>טביעת הרגל (Footprint)</td><td>כמה טקסט Hunch מוסיף לשיחה של העוזר</td></tr></tbody></table></div>
+<p>הכרטיס מיועד לאנשים. העוזר לא מקבל אותו: הוא קורא את היסטוריית ה-Git בעצמו, ובמבחן שלנו הוא לא כתב טוב יותר כשהדוגמאות האלה היו לפניו.</p>
+<h2 id="habits-in-detail">ההרגלים בפירוט<a class="anchor" href="#habits-in-detail" aria-label="קישור אל ההרגלים בפירוט">#</a></h2>
+<p>לסקריפטים, ולהשוואה בין שתי גרסאות, אפשר לקרוא אחד אחד את ההרגלים שרואים בכותרות של commits ובקובצי ההוראות:</p>
+<div class="tbl" tabindex="0" role="region" aria-label="פקודה, מה היא עושה"><table><thead><tr><th scope="col">פקודה</th><th scope="col">מה היא עושה</th></tr></thead><tbody><tr><td><code>hunch dna inspect</code></td><td>מציגה את ההרגלים</td></tr><tr><td><code>hunch dna match --kind commit --title &quot;Round the total&quot;</code></td><td>נותנת לכותרת ציון לפיהם</td></tr><tr><td><code>hunch dna diff v1.0 v2.0</code></td><td>מראה איך הם השתנו</td></tr></tbody></table></div>
+<p>הרגל הוא תצפית. הוא אף פעם לא הופך לכלל מעצמו. בפרויקט צעיר לא מופיעים הרגלים.</p>
+<h2 id="footprint">טביעת הרגל<a class="anchor" href="#footprint" aria-label="קישור אל טביעת הרגל">#</a></h2>
+<p>כל מה ש-Hunch אומר לעוזר תופס מקום בשיחה. כך מודדים כמה:</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch footprint">העתקה</button><pre tabindex="0"><code><i>$</i> <b>hunch footprint</b>
+mcp.tools_list             13955  ~3489
+mcp.hunch_context           1041  ~261
+grounding.block              757  ~190
+hook.prompt.reminder         331  ~83</code></pre></div>
+<p>המספר הראשון הוא תווים, השני הוא הערכה בטוקנים. כאן רשימת הכלים היא בערך 3,500 טוקנים, פעם אחת בשיחה, ותקציר על קובץ אחד הוא 260. המספרים שלכם תלויים בזיכרון ובגרסה שלכם.</p>
+<p>כדי לראות מה הגיע לעוזר לאורך זמן, ומה אף פעם לא הגיע:</p>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>hunch served</code></pre></div>
+<h2 id="make-it-smaller">להקטין אותה<a class="anchor" href="#make-it-smaller" aria-label="קישור אל להקטין אותה">#</a></h2>
+<div class="tbl" tabindex="0" role="region" aria-label="צעד, מה זה נותן"><table><thead><tr><th scope="col">צעד</th><th scope="col">מה זה נותן</th></tr></thead><tbody><tr><td>להשאיר את <code>mcp_tools</code> בברירת המחדל</td><td>העוזר רואה רק את הכלים היומיומיים</td></tr><tr><td>להשאיר את <code>quiet_empty</code> דלוק</td><td>כשאין מה להגיד, לא נאמר כלום</td></tr><tr><td>להסיר כללים שאף אחד לא צריך, עם <code>hunch remove &lt;id&gt;</code></td><td>פחות טקסט מגיע עם כל קובץ</td></tr><tr><td>לתת לכלל היקף צר</td><td>הוא מגיע רק איפה שהוא חשוב</td></tr></tbody></table></div>
+<p>ההגדרות האלה מוסברות <a href="/he/docs/settings">בהגדרות</a>.</p>
+<nav class="turn" aria-label="עוד עמודים"><a href="/he/docs/quiet-git"><span>הקודם</span>Git שקט</a><a class="next" href="/he/docs/designs-and-documents"><span>הבא</span>תכנונים ומסמכים</a></nav>
+<p class="edit">לגרסה 2.4.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/he/features/dna-and-footprint.md">העמוד ב-GitHub</a></p>
+</main>
+<nav class="toc" aria-label="בעמוד הזה"><h2>בעמוד הזה</h2><a href="#habits-in-detail">ההרגלים בפירוט</a><a href="#footprint">טביעת הרגל</a><a href="#make-it-smaller">להקטין אותה</a></nav>
+</div>
+<footer><div class="wrap"><span>© Hunch. הזיכרון של הפרויקט שלכם.</span><span><a href="/he">דף הבית</a> · <a href="/he/changelog">יומן שינויים</a> · <a href="/compare">השוואה</a> · <a href="/he/docs/privacy">פרטיות</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>

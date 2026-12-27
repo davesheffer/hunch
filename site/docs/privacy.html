@@ -10,6 +10,8 @@
 <meta property="og:description" content="What Hunch reads, keeps and sends, and how to delete it." />
 <meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
 <link rel="canonical" href="https://www.hunchmemory.com/docs/privacy" />
+<link rel="alternate" hreflang="en" href="https://www.hunchmemory.com/docs/privacy" />
+<link rel="alternate" hreflang="he" href="https://www.hunchmemory.com/he/docs/privacy" />
 <link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -33,6 +35,7 @@
       <a href="/blog" class="hide-xs">Blog</a>
       <a href="/changelog" class="hide-s">Changelog</a>
       <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a href="/he/docs/privacy" lang="he" hreflang="he">עברית</a>
       <a class="btn" href="/#start">Get started</a>
     </div>
   </div>
@@ -48,7 +51,7 @@
 <main id="main" tabindex="-1">
 <p class="where">Look something up</p>
 <h1 id="privacy">Privacy<a class="anchor" href="#privacy" aria-label="Link to Privacy">#</a></h1>
-<p><strong>Hunch runs on your computer. It has no server, no account and no telemetry.</strong> What it remembers is in files in your own project. We don't receive your code, your messages or your memory, and we can't see who uses Hunch.</p>
+<p><strong>Hunch runs on your computer. We run no server for it, and there is no account and no telemetry.</strong> What it remembers is in files in your own project. We don't receive your code, your messages or your memory, and we can't see who uses Hunch.</p>
 <p>This page covers Hunch itself, its plugin for Claude, its extension for VS Code, and this website.</p>
 <h2 id="where-your-memory-is">Where your memory is<a class="anchor" href="#where-your-memory-is" aria-label="Link to Where your memory is">#</a></h2>
 <div class="tbl" tabindex="0" role="region" aria-label="What, Where"><table><thead><tr><th scope="col">What</th><th scope="col">Where</th></tr></thead><tbody><tr><td>Decisions, rules, bugs and findings</td><td><code>.hunch/</code> in your project. They go into your Git history, and to everyone who can read the repository</td></tr><tr><td>Private and team memory</td><td>A separate Git repository that you name. See <a href="/docs/private-work">Private work</a> and <a href="/docs/team">Team</a></td></tr><tr><td>The search index, and a log of which memory your assistant was shown</td><td><code>.hunch-cache/</code> and ignored files in <code>.hunch/</code>. They are not committed. The log names files, commands and records, with no text of your messages. Details of a task go after 90 days</td></tr><tr><td>Notes for this copy of the project</td><td><code>.git/hunch/</code></td></tr><tr><td>Your answers, such as &quot;always update&quot;, the last version check, and a random name for this computer</td><td>A folder <code>hunch</code> in your user's cache folder and in your user's settings folder: <code>~/.cache/hunch</code> and <code>~/.config/hunch</code> on Linux</td></tr><tr><td>Short notes for running sessions</td><td>The system's temporary folder</td></tr></tbody></table></div>

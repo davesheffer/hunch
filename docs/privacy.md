@@ -1,6 +1,6 @@
 # Privacy
 
-**Hunch runs on your computer. It has no server, no account and no telemetry.** What it remembers is in files in your own project. We don't receive your code, your messages or your memory, and we can't see who uses Hunch.
+**Hunch runs on your computer. We run no server for it, and there is no account and no telemetry.** What it remembers is in files in your own project. We don't receive your code, your messages or your memory, and we can't see who uses Hunch.
 
 This page covers Hunch itself, its plugin for Claude, its extension for VS Code, and this website.
 

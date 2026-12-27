@@ -10,6 +10,8 @@
 <meta property="og:description" content="Brings each project's memory to every Claude Code session, and connects your projects." />
 <meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
 <link rel="canonical" href="https://www.hunchmemory.com/docs/plugin" />
+<link rel="alternate" hreflang="en" href="https://www.hunchmemory.com/docs/plugin" />
+<link rel="alternate" hreflang="he" href="https://www.hunchmemory.com/he/docs/plugin" />
 <link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -33,6 +35,7 @@
       <a href="/blog" class="hide-xs">Blog</a>
       <a href="/changelog" class="hide-s">Changelog</a>
       <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a href="/he/docs/plugin" lang="he" hreflang="he">עברית</a>
       <a class="btn" href="/#start">Get started</a>
     </div>
   </div>
@@ -77,7 +80,7 @@
 <p>A project whose name is an everyday word, like <code>web</code> or <code>docs</code>, is recognised when you write &quot;the web project&quot; or <code>acme/web</code>.</p>
 <h2 id="keeping-hunch-up-to-date">Keeping Hunch up to date<a class="anchor" href="#keeping-hunch-up-to-date" aria-label="Link to Keeping Hunch up to date">#</a></h2>
 <p>When you change something in a project whose own Hunch is older than the one in the plugin, your assistant does your work first and then asks once whether to update it. You have three answers:</p>
-<ul><li><strong>Always</strong> updates this project and, from then on, every other project you work in on this computer, without asking. It also adds what an older setup never had, such as hooks for another assistant. You see one line: &quot;Hunch updated to 2.3.0&quot;.</li><li><strong>Yes</strong> updates this project now and shows you the files. You commit them.</li><li><strong>No</strong>, or no answer, changes nothing. On your computer you are not asked again until the next version.</li></ul>
+<ul><li><strong>Always</strong> updates this project and, from then on, every other project you work in on this computer, without asking. It also adds what an older setup never had, such as hooks for another assistant. You see one line: &quot;Hunch updated to 2.4.0&quot;.</li><li><strong>Yes</strong> updates this project now and shows you the files. You commit them.</li><li><strong>No</strong>, or no answer, changes nothing. On your computer you are not asked again until the next version.</li></ul>
 <p>With &quot;always&quot;, each update gets a small commit of its own. Nothing is pushed, and your own unfinished changes stay out of it. On <code>main</code>, on a branch you deploy from, or where the project's <a href="/docs/settings#auto_commit"><code>auto_commit</code></a> setting is <code>false</code> or leaves your branch out, there is no separate commit: the files go along with your next one.</p>
 <p>If the project has Hunch in its <code>package.json</code>, your assistant runs the update with the project's own package manager, so you see the command. Those files go along with your next commit.</p>
 <p>A project with a newer Hunch than the plugin is left alone.</p>
