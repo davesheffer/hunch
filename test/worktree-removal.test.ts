@@ -275,7 +275,7 @@ test("after the last look, a record written to the worktree's path is beside wha
   assert.equal(r.text(NEW, r.aside), "n\n");
   assert.match(why!, /It is now at .*hunch-removing/);
   // Once that is out of the way, the same command finishes the job.
-  rmSync(r.wt, { recursive: true });
+  cleanupDir(r.wt);
   assert.equal(r.remove(), null);
   assert.doesNotMatch(r.listed(), /\/wt/);
 });

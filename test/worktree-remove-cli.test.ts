@@ -117,8 +117,22 @@ test("node_modules goes without a person's yes and is shown with its number of f
 test("with milestones, `hunch milestone` still commits a linked worktree's records", (t) => {
   const r = repo(t, "milestones");
   r.record();
-  const out = run(r, ["milestone"], {}, r.wt);
+  const out = run(r, ["milestone"], { CI: "", HUNCH_SYNC: "" }, r.wt);
   assert.match(out.out, /memory committed at this milestone/);
   assert.match(r.git(r.root, "show", `side:${NEW}`), /dec_side00001/);
   assert.equal(run(r, ["worktree", "remove", r.wt]).status, 0);
+});
+
+test("while this clone works privately, a saved record does not come back to where everyone sees it", (t) => {
+  const r = repo(t, false);
+  r.record();
+  assert.equal(run(r, ["worktree", "remove", r.wt]).status, 0);
+  assert.equal(run(r, ["work", "private"]).status, 0);
+  const id = /^\s*(\S+)/m.exec(run(r, ["worktree", "records"]).out)![1]!;
+  const out = run(r, ["worktree", "records", "--restore", id]);
+  assert.equal(out.status, 1, out.out);
+  assert.match(out.out, /working privately/);
+  assert.doesNotMatch(out.out, /^\s+at /m, "a plain message");
+  assert.equal(existsSync(join(r.root, NEW)), false);
+  assert.match(run(r, ["worktree", "records"]).out, /dec_side00001/, "the copy stays");
 });
