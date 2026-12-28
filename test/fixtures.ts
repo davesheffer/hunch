@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -61,6 +61,17 @@ export function cleanupDir(dir: string): void {
       while (Date.now() < until) { /* sync wait — node:test has no async cleanup here */ }
     }
   }
+}
+
+/** Make a commit and return only when Hunch's post-commit step, which normally goes on in the
+ *  background, has finished. For a test that compares files next: until then that step still
+ *  writes. The same step runs with the same options; only `git commit` waits for it. */
+export function commitAndWait(root: string, commit: () => unknown): void {
+  const file = join(root, ".git", "hooks", "post-commit"), hook = readFileSync(file, "utf8");
+  const waits = hook.replace(/^(\s*\( .* sync --from-hook .*\) >\/dev\/null 2>&1 <\/dev\/null) &$/m, "$1");
+  if (waits === hook) throw new Error(`${file} has no background step to wait for:\n${hook}`);
+  writeFileSync(file, waits);
+  try { commit(); } finally { writeFileSync(file, hook); }
 }
 
 type AfterHook = { after: (fn: () => void | Promise<void>) => void };

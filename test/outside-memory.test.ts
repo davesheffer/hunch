@@ -10,7 +10,7 @@ import { test } from "node:test";
 import { ciWorkflowYaml } from "../src/integrations/ciAction.js";
 import { KEEP_OUT, NOT_CHECKED } from "../src/integrations/keepOut.js";
 import { hunchCliArgs } from "./cli-invocation.js";
-import { cleanupDir, personTokenEnv } from "./fixtures.js";
+import { cleanupDir, commitAndWait, personTokenEnv } from "./fixtures.js";
 import { anyFileHolds, cli, hook, makeTeam, mcp, sharedHistory, type Member } from "./team-fixture.js";
 
 const git = (m: Member, ...args: string[]): string => execFileSync("git", args, { cwd: m.root, env: m.env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
@@ -56,7 +56,7 @@ test("plain `hunch private` and `hunch shared` show how things are and change no
       const person = personTokenEnv(join(base, "person"));
       mkdirSync(join(m.root, ".hunch/decisions"), { recursive: true });
       writeFileSync(join(m.root, ".hunch/decisions/dec_stays000001.json"), JSON.stringify({ id: "dec_stays000001", title: "Stays here", status: "accepted", context: "", decision: "Keep it.", date: "2026-01-01T00:00:00.000Z", provenance: { source: "human_confirmed", confidence: 1, evidence: [], last_verified: "2026-01-01T00:00:00.000Z" } }));
-      git(m, "add", "-A"); git(m, "commit", "-qm", "memory");
+      git(m, "add", "-A"); commitAndWait(m.root, () => git(m, "commit", "-qm", "memory"));
       const tree = (): Record<string, string> => Object.fromEntries((readdirSync(m.root, { recursive: true, withFileTypes: true }))
         .filter((f) => f.isFile()).map((f) => join(f.parentPath, f.name)).filter((f) => !/[\\/](?:index|hunch\.sqlite.*|index\.db.*)$|\.hunch-cache/.test(f) || f.includes(join(".hunch", "edges")))
         .map((f) => [f, readFileSync(f, "base64")]));

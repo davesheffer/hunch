@@ -7,7 +7,7 @@ import { join, relative, resolve } from "node:path";
 import { test } from "node:test";
 import { SEEN_BY_ALL } from "../src/store/privateGate.js";
 import { hunchCliArgs } from "./cli-invocation.js";
-import { cleanupDir, personTokenEnv } from "./fixtures.js";
+import { cleanupDir, commitAndWait, personTokenEnv } from "./fixtures.js";
 import { anyFileHolds, cli, hook, makeTeam, mcp, sharedHistory, type Member } from "./team-fixture.js";
 
 const secret = "zebra-quartz-kept";
@@ -75,7 +75,10 @@ async function walk(m: Member, person: NodeJS.ProcessEnv, ids: Ids, unchanged: (
   writeFileSync(join(m.root, "docs/hld.md"), `# Design ${secret}\n\n\`\`\`mermaid\ngraph TD\n  A[${secret}] --> B[pay]\n\`\`\`\n`);
   writeFileSync(join(m.root, "docs/rules.md"), `<!-- hunch:rule scope=src/pay.ts -->\nNever ${secret}.\n`);
   writeFileSync(join(m.root, "src/pay.ts"), `// hunch-why: ${secret}\nexport const pay = (n: number) => n * 2;\n`);
-  git(m, "add", "src"); git(m, "commit", "-qm", `feat: ${secret} in the subject`);
+  git(m, "add", "src");
+  const commit = () => git(m, "commit", "-qm", `feat: ${secret} in the subject`);
+  // Only the team's clone has Hunch's hook; what it writes must be there before the comparison.
+  if (existsSync(join(m.root, ".git/hooks/post-commit"))) commitAndWait(m.root, commit); else commit();
   unchanged("a commit");
   const run = (args: string[], extra: NodeJS.ProcessEnv = {}): string => {
     const r = spawnSync(process.execPath, hunchCliArgs(...args), { cwd: m.root, env: { ...m.env, ...extra }, encoding: "utf8", input: "", timeout: 90_000 });
@@ -100,6 +103,7 @@ test("working privately in a team: no command, tool or hook changes the team's m
     const dana = team.members[0]!, ids = await seed(dana), overlay = join(dana.root, ".hunch-private");
     cli(dana, ["index"]);
     cli(dana, ["work", "private"]);
+    assert.ok(existsSync(join(dana.root, ".git/hooks/post-commit")), "the commit below runs Hunch's hook");
     const person = personTokenEnv(join(team.base, "person"));
     const head = () => execFileSync("git", ["-C", team.memory, "rev-parse", "main"], { env: dana.env, encoding: "utf8" });
     const [sent, held] = [head(), memoryIn(join(overlay, ".hunch"))];
