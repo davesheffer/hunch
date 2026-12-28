@@ -3788,6 +3788,56 @@ export function mergeRangeChanges(oldRef: string, newRef: string, cwd: string, m
 
 const HEX_COMMIT_RE = /^[0-9a-f]{7,64}$/i;
 
+/** The changed lines of each commit in `git log -p` output, as `+text` / `-text` per file.
+ *  Spacing is evened out, and lines too short to tell one change from another are left out. */
+function changedLinesByCommit(log: string): Map<string, Map<string, Set<string>>> {
+  const out = new Map<string, Map<string, Set<string>>>();
+  let commit: Map<string, Set<string>> | null = null, file = "", header = false;
+  for (const line of log.split("\n")) {
+    if (line.startsWith("\x1e")) { out.set(line.slice(1).trim(), commit = new Map()); header = true; continue; }
+    if (line.startsWith("diff --git ")) { header = true; file = line; continue; }
+    if (line.startsWith("@@")) { header = false; continue; }
+    if (header || !commit || (line[0] !== "+" && line[0] !== "-")) continue;
+    const text = line.slice(1).replace(/\s+/g, " ").trim();
+    if (text.length < 4) continue;
+    let lines = commit.get(file);
+    if (!lines) commit.set(file, lines = new Set());
+    lines.add(line[0] + text);
+  }
+  return out;
+}
+
+/** Below this share of a commit's changed lines, another commit is not where it went. A squash of a
+ *  branch keeps most of each commit's lines; a commit that only touches the same files keeps almost none. */
+const CARRIES_SHARE = 0.5;
+
+/** The commits of `tip`'s own history that carry most of what `sha` changed, since the two parted.
+ *  File names alone can't say that: files like README.md are changed by many commits. Null when git
+ *  can't tell (no shared history, a commit that is gone, too much to read). */
+export function commitsCarrying(sha: string, tip: string, cwd: string): string[] | null {
+  const log = ["-c", "core.quotePath=true", "log", "-p", "-U0", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--format=%x1e%h"];
+  try {
+    // A shallow clone lacks commits that may fit just as well.
+    if (!HEX_COMMIT_RE.test(sha) || !isCompleteRepo(cwd)) return null;
+    const opts = { cwd, encoding: "utf8" as const, timeout: 30_000, maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] as ["ignore", "pipe", "ignore"] };
+    const base = execFileSync("git", ["merge-base", sha, tip], opts).trim();
+    const own = [...changedLinesByCommit(execFileSync("git", [...log, "--no-walk", sha, "--"], opts)).values()][0];
+    const total = [...own?.values() ?? []].reduce((sum, lines) => sum + lines.size, 0);
+    if (!base || !own || !total) return null;
+    const files = execFileSync("git", ["diff-tree", "--root", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z", sha], opts).split("\0").filter(Boolean);
+    const since = execFileSync("git", ["--literal-pathspecs", ...log, "--no-merges", `${base}..${tip}`, "--", ...files], opts);
+    const carrying: string[] = [];
+    for (const [commit, theirs] of changedLinesByCommit(since)) {
+      let kept = 0;
+      for (const [file, lines] of own) for (const line of lines) if (theirs.get(file)?.has(line)) kept++;
+      if (kept / total >= CARRIES_SHARE) carrying.push(commit);
+    }
+    return carrying;
+  } catch {
+    return null;
+  }
+}
+
 /** Which of `shas` resolve to a commit, via one `git cat-file --batch-check`.
  *  Malformed values are dropped before the stdin lines are built (positional mapping).
  *  Returns null when git itself could not run: callers fail open. */
