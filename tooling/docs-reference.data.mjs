@@ -35,7 +35,7 @@ export const GROUPS = [
     "task prune", "task rank-eval", "report", "served", "footprint",
   ]],
   ["Team and private work", [
-    "shared", "private", "work", "push", "worktree", "workspaces", "workspaces list", "workspaces snapshot", "workspaces prune", "workspaces label",
+    "shared", "private", "work", "push", "worktree", "worktree remove", "worktree records", "workspaces", "workspaces list", "workspaces snapshot", "workspaces prune", "workspaces label",
     "workspaces forget", "branches", "memory-policy", "memory-policy status", "memory-policy check", "memory-policy migrate", "memory-policy strays",
     "memory-policy forget",
   ]],
