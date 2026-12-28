@@ -189,6 +189,51 @@ test("cli:adopt-drafts: dry run lists drafts unchanged, apply flips them to acce
   } finally { cleanupDir(f.sandbox); }
 });
 
+test("cli:adopt-drafts --undo: only what a capture wrote goes back, after a preview and a person's yes, and twice changes nothing more", () => {
+  const f = makeFixture("unadopt");
+  try {
+    const by = (source: string, evidence: string[] = []) => ({ provenance: { source, confidence: 0.6, evidence } });
+    seed(f, (s) => {
+      const put = (id: string, over: Parameters<typeof decision>[1]): void => { s.json.put("decisions", decision(id, { topic: null, ...over })); };
+      put("dec_un_adopted", { status: "proposed", ...by("llm_draft") });
+      put("dec_un_older", { status: "accepted", ...by("inferred") });
+      put("dec_un_keep", { status: "accepted", ...by("llm_draft") });
+      put("dec_un_signed", { status: "accepted", ...by("llm_draft+human_confirmed") });
+      put("dec_un_agent", { status: "accepted", ...by("agent_recorded") });
+      put("dec_un_topic", { status: "accepted", topic: "cache", ...by("llm_draft") });
+      put("dec_un_edited", { status: "accepted", ...by("llm_draft", ["edited 2026-01-02T00:00:00.000Z: clearer"]) });
+      put("dec_un_old", { status: "superseded", superseded_by: "dec_un_heir", ...by("llm_draft") });
+      put("dec_un_heir", { status: "accepted", ...by("llm_draft") });
+    });
+    ok(f, ["adopt-drafts"]);
+    const ids = ["adopted", "older", "keep", "signed", "agent", "topic", "edited", "old", "heir"].map((n) => `dec_un_${n}`);
+    const state = (): string[] => ids.map((id) => JSON.stringify(readDecision(f, id)));
+    const before = state();
+    const dry = ok(f, ["adopt-drafts", "--undo", "--dry-run"]);
+    assert.match(dry, /Would make 3 accepted decision\(s\) drafts again/);
+    assert.match(dry, /Accepted by `hunch adopt-drafts`:\n {2}dec_un_adopted /);
+    assert.match(dry, /can't tell which:\n(?: {2}dec_un_(?:older|keep) .*\n){2}/);
+    const agent = run(f, ["adopt-drafts", "--undo"], { HUNCH_PERSON_TOKEN: "" });
+    assert.equal(agent.status, 4, agent.out);
+    for (const id of ["dec_un_signed", "dec_un_agent", "dec_un_topic", "dec_un_edited", "dec_un_old", "dec_un_heir"]) {
+      assert.doesNotMatch(dry, new RegExp(`${id}\\b`));
+      const one = run(f, ["adopt-drafts", "--undo", "--only", id]);
+      assert.equal(one.status, 1, one.out);
+    }
+    assert.notEqual(run(f, ["adopt-drafts", "--undo", "--keep", "dec_un_nosuch"]).status, 0);
+    assert.notEqual(run(f, ["adopt-drafts", "--keep", "dec_un_keep"]).status, 0);
+    assert.deepEqual(state(), before, "nothing so far changed anything");
+
+    assert.match(ok(f, ["adopt-drafts", "--undo", "--keep", "dec_un_keep"]), /2 decision\(s\) wait for you as drafts again/);
+    const after = state();
+    assert.deepEqual(ids.filter((_, i) => after[i] !== before[i]), ["dec_un_adopted", "dec_un_older"]);
+    for (const id of ["dec_un_adopted", "dec_un_older"]) assert.equal(readDecision(f, id).status, "proposed");
+    assert.match(ok(f, ["adopt-drafts", "--undo", "--keep", "dec_un_keep"]), /Nothing to take back/);
+    assert.match(ok(f, ["adopt-drafts", "--undo", "--only", "dec_un_adopted"]), /Nothing to take back/);
+    assert.deepEqual(state(), after, "the second time changes nothing more");
+  } finally { cleanupDir(f.sandbox); }
+});
+
 test("cli:auto-review: refuses --apply on an unjudged batch, and --no-llm --apply rejects a deterministic duplicate", () => {
   const f = makeFixture("autoreview");
   try {

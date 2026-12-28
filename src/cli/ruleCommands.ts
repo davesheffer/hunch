@@ -14,6 +14,7 @@ import { isGitRepo, lastChangeDate } from "../extractors/git.js";
 import { rulesWithoutFiles } from "../extractors/moves.js";
 import { withHumanSignature } from "../core/countersign.js";
 import { machineMade } from "../core/statedReason.js";
+import { adoptedNote, backToDraft, knownAdopted, mayGoBackToDraft, replacers } from "../core/adoptedDrafts.js";
 import { effectiveForbids } from "../core/constraintmatch.js";
 import { personTokenVerified } from "../core/personGate.js";
 import { replacedRules, appendRuleLog, challengeRule, clearChallenge, currentRunContext, replaceRule, ruleDetail, ruleView } from "../core/lifecycle.js";
@@ -176,6 +177,40 @@ function parseStatsSince(value: string): { ms: number; label: string } {
   const units = { m: 6e4, h: 36e5, d: 864e5, w: 7 * 864e5 } as const;
   const unit = match[2] as keyof typeof units;
   return { ms: Number(match[1]) * units[unit], label: `${match[1]}${unit}` };
+}
+
+/** `hunch adopt-drafts --undo`: accepted decisions that only a capture wrote wait for a person again. */
+async function undoAdoption(store: HunchStore, root: string, opts: { dryRun?: boolean; private?: boolean; only?: string[]; keep?: string[] }): Promise<void> {
+  const all = opts.private ? store.allRecs("decisions") : store.json.loadAll("decisions");
+  const replaces = replacers(all), byId = new Map(all.map((d) => [d.id, d]));
+  const unknown = [...opts.only ?? [], ...opts.keep ?? []].filter((id) => !byId.has(id));
+  if (unknown.length) return fail(`no such decision here: ${unknown.join(", ")}. Nothing was changed.`);
+  const refused = (opts.only ?? []).filter((id) => byId.get(id)!.status !== "proposed" && !mayGoBackToDraft(byId.get(id)!, replaces));
+  if (refused.length) return fail(`${refused.join(", ")}: a person confirmed it, somebody recorded or changed it on purpose, or it is no longer in force. Nothing was changed.`);
+  const back = all.filter((d) => mayGoBackToDraft(d, replaces) && !heldByAll(store, "decisions", d.id) && !opts.keep?.includes(d.id) && (!opts.only || opts.only.includes(d.id)));
+  if (!back.length) { console.log("✓ Nothing to take back: no accepted decision here was written by a capture alone."); return; }
+  const known = back.filter(knownAdopted), other = back.filter((d) => !knownAdopted(d));
+  console.log(`${opts.dryRun ? "Would make" : "This makes"} ${back.length} accepted decision(s) drafts again. A person confirmed none of them:`);
+  const list = (title: string, ds: Decision[]): void => { if (ds.length) { console.log(`\n${title}`); for (const d of ds) console.log(`  ${d.id}  ${d.title}`); } };
+  list("Accepted by `hunch adopt-drafts`:", known);
+  list("Accepted before Hunch 2.5 noted how, by `hunch adopt-drafts` or when they were captured. Hunch can't tell which:", other);
+  console.log("\nTo leave some accepted: --keep <ids...>. A decision you confirmed or recorded yourself is never in this list.");
+  if (opts.dryRun) { console.log(dim("Dry run — nothing changed.")); return; }
+  if (!await gatePerson(`make these ${back.length} accepted decision(s) drafts again`, `undo-${back.length}`, back.map((d) => d.id))) return;
+  const now = new Date().toISOString(), homes = new Set<MemoryHome>();
+  let changed = 0;
+  for (const shown of back) {
+    // The question may have stood there for a while: only what the person saw goes back.
+    const d = opts.private ? store.getRec("decisions", shown.id) : store.json.get("decisions", shown.id);
+    if (!d || JSON.stringify(d) !== JSON.stringify(shown)) { console.log(`  ⚠ ${shown.id} changed in the meantime and was left alone.`); continue; }
+    const home: MemoryHome = opts.private ? decisionMemoryHome(store, d.id) : "public";
+    homes.add(home);
+    putDecisionInHome(store, backToDraft(d, now), home);
+    changed++;
+  }
+  store.reindex();
+  pumpMemoryHomes(store, root, homes, "hunch: take back adopted drafts");
+  console.log(`✓ ${changed} decision(s) wait for you as drafts again. One by one: hunch review --accept <id>, or --reject <id>.`);
 }
 
 export function registerRuleCommands(program: Command): void {
@@ -669,11 +704,16 @@ scope: ${d.scope.join(", ")}`);
     .description("Accept every waiting draft at once, as advice. Asks you first.")
     .option("--dry-run", "list what would be adopted; change nothing")
     .option("--private", "include local private/shared-overlay drafts")
-    .action(async (opts: { dryRun?: boolean; private?: boolean }) => {
+    .option("--undo", "the other way: make accepted decisions that no person confirmed drafts again. Shows them and asks first")
+    .option("--only <ids...>", "with --undo: only these decisions")
+    .option("--keep <ids...>", "with --undo: leave these decisions accepted")
+    .action(async (opts: { dryRun?: boolean; private?: boolean; undo?: boolean; only?: string[]; keep?: string[] }) => {
+      if (!opts.undo && (opts.only || opts.keep)) return fail("--only and --keep go with --undo");
       const { store, root } = storeFor();
       try {
         if (opts.private && !store.readsPrivate) return fail("--private needs HUNCH_PRIVATE_DIR set to a private store");
         if (store.memoryOverlayDir) opts.private = true; // the drafts are where the memory is
+        if (opts.undo) return await undoAdoption(store, root, opts);
         const all = opts.private ? store.allRecs("decisions") : store.json.loadAll("decisions");
         const drafts = all.filter(isReviewDraft);
         if (!drafts.length) { console.log("✓ No drafts are waiting for you."); return; }
@@ -691,11 +731,12 @@ scope: ${d.scope.join(", ")}`);
         // UNCHANGED: it stays llm_draft-sourced, so the veto/strict gates (which key on
         // human_confirmed, not status) keep treating it as advisory — never blocking.
         let adopted = 0;
+        const now = new Date().toISOString();
         const touchedHomes = new Set<MemoryHome>();
         for (const d of drafts) {
           const home: MemoryHome = opts.private ? decisionMemoryHome(store, d.id) : "public";
           touchedHomes.add(home);
-          putDecisionInHome(store, { ...d, status: "accepted", provenance: { ...d.provenance, last_verified: new Date().toISOString() } }, home);
+          putDecisionInHome(store, { ...d, status: "accepted", provenance: { ...d.provenance, last_verified: now, evidence: [...d.provenance.evidence, adoptedNote(now)] } }, home);
           adopted++;
         }
         store.reindex();
