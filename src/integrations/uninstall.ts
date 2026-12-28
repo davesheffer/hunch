@@ -13,6 +13,7 @@
  * `.hunch/` holds the engineering memory, so it stays unless `--purge`.
  */
 import { personalDir } from "../store/personalHome.js";
+import { WORKTREE_RECORDS } from "./worktreeRemoval.js";
 import { KeptRecords } from "../store/keptRecords.js";
 import { accessSync, constants, existsSync, lstatSync, readFileSync, readdirSync, rmdirSync, rmSync, statSync, writeFileSync, chmodSync } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -474,6 +475,9 @@ export function planUninstall(root: string, opts: { purge?: boolean } = {}): Uni
         for (const dir of [dirname(kept), join(common, "hunch")]) try { rmdirSync(dir); } catch { /* something else is in it */ }
       } });
     }
+  }
+  if (common && existsSync(join(common, WORKTREE_RECORDS))) {
+    p.steps.push({ path: p.rel(join(common, WORKTREE_RECORDS)), kind: "keep", note: "records saved from removed worktrees (hunch worktree records); no other copy may exist, delete it yourself if you don't want them" });
   }
   if (common && existsSync(join(personalDir(root), ".hunch"))) {
     p.steps.push({ path: p.rel(personalDir(root)), kind: "keep", note: "records you kept private on this machine (hunch work); no other copy exists, delete it yourself if you don't want them" });

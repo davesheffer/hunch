@@ -42,6 +42,8 @@ import { refreshMadrCorpus } from "../integrations/madrManifest.js";
 import { movePolicyArtifactsToPrivate } from "../constitution/repository.js";
 import { movePublicMemoryToPrivate } from "../store/privateMigrate.js";
 import { ENTITY_KINDS } from "../core/types.js";
+import { EXIT_PERSON_REQUIRED, requirePerson } from "../core/personGate.js";
+import { movesRecordsOut, overlayPreview } from "./overlayPreview.js";
 import { resolveInvocation } from "./invocation.js";
 import { openTeamStore, clearTrackedStore } from "./teamStore.js";
 import {
@@ -423,6 +425,27 @@ function overlayUnfit(root: string, hunchDir: string, named: string | undefined)
   return others.length ? `The memory needs a Git repository of its own around ${store}, but ${around} holds other files. Name an empty or new folder instead.` : null;
 }
 
+/** Named nothing: this shows how things are and what would change, and a person says yes before it does. */
+async function overlayCommand(dir: string | undefined, opts: OverlaySetupOpts, mode: "private" | "shared"): Promise<void> {
+  if (!dir && !opts.repo && !opts.sync && !opts.migrate && !opts.keepPublic && !opts.trust) {
+    const root = findRoot();
+    // Where the project already has a team's memory, setting up refuses and says how to join it.
+    if (existsSync(join(overlayAnchor(root), ".hunch-private", ".hunch")) || !readTeamConfig(root)) {
+      let lines: string[];
+      try { ({ lines } = overlayPreview(root, mode, opts)); }
+      catch (error) { return fail(`${(error as Error).message}. Nothing was changed: .hunch/local.json or .hunch/config.json can't be read.`); }
+      console.log(lines.join("\n"));
+      const person = await requirePerson(`set up a ${mode} memory for this project`, mode);
+      if (!person.ok) {
+        console.error(`error: ${person.message} Nothing was changed.`);
+        process.exitCode = EXIT_PERSON_REQUIRED;
+        return;
+      }
+    }
+  }
+  configureOverlay(dir, opts, mode);
+}
+
 function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode: "private" | "shared"): void {
   let freshSetup: FreshOverlaySetupTransaction | null = null;
   let setupComplete = false;
@@ -672,7 +695,7 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
 
   // Private means private: unless the person keeps the records here, or this repository says which
   // kinds stay public, `hunch private` moves the memory out and lets none back in.
-  const moveAll = !!opts.migrate || (mode === "private" && !opts.keepPublic && readConfig(paths).memory === undefined && !workingPrivately(personalDir(root)));
+  const moveAll = !!opts.migrate || (!opts.keepPublic && movesRecordsOut(root, mode));
 
   // 5) one-time migration: MOVE existing public memory INTO the overlay, then make
   //    THIS repo code-only. Records are absorbed (union by id) BEFORE the public
@@ -1069,23 +1092,23 @@ export function registerSyncCommands(program: Command): void {
 
   program
     .command("private [dir]")
-    .description("Keep the memory outside this repository.")
+    .description("Keep the memory outside this repository. Without a folder or an option it shows what would change, and asks you.")
     .option("--repo <url>", "clone a private git repo to use as the store (into ./.hunch-private)")
     .option("--no-hook", "don't switch the post-commit hook to private sync")
     .option("--no-auto-commit", "DON'T auto commit+push the overlay after each capture (default: ON — fully automated two-way sync, never push by hand)")
     .option("--sync", "flush the configured private store now (git add+commit+push) — catches records made via MCP between commits")
     .option("--keep-public", "leave the memory in this repository: only commit captures and records marked private go to the overlay")
     .option("--migrate", "move the memory out even where .hunch/config.json says what stays public (without that setting it is moved anyway)")
-    .action((dir: string | undefined, opts: OverlaySetupOpts) => configureOverlay(dir, opts, "private"));
+    .action((dir: string | undefined, opts: OverlaySetupOpts) => overlayCommand(dir, opts, "private"));
 
   program
     .command("shared [dir]")
-    .description("Keep the project's memory in one repository the whole team uses.")
+    .description("Keep the project's memory in one repository the whole team uses. Without a folder or an option it shows what would change, and asks you.")
     .option("--repo <url>", "clone a git repo to use as the shared memory store (into ./.hunch-private)")
     .option("--no-hook", "don't switch the post-commit hook to overlay sync")
     .option("--no-auto-commit", "DON'T auto commit+push the overlay after each capture (default: ON — fully automated two-way sync)")
     .option("--sync", "flush the configured overlay store now (git add+commit+push)")
     .option("--migrate", "ONE-TIME: move this repo's EXISTING public .hunch memory into the shared overlay, then make the public repo code-only")
     .option("--trust", "trust the shared store advertised in the committed .hunch/team.json on this machine, then connect to it")
-    .action((dir: string | undefined, opts: OverlaySetupOpts) => configureOverlay(dir, opts, "shared"));
+    .action((dir: string | undefined, opts: OverlaySetupOpts) => overlayCommand(dir, opts, "shared"));
 }

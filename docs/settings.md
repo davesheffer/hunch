@@ -28,7 +28,7 @@ Hunch takes only its records along with your commits. When you change this file 
 | `--memory-only` | Only the memory folder, without hooks: for a project that gets Hunch from the [plugin](features/plugin.md) |
 | `--no-agent-hooks` | Don't connect to the assistant's events. The assistant then gets memory only when it asks |
 | `--no-index` | Don't read the code yet. Run `hunch index` later |
-| `--private-sync`, `--shared-sync` | Save what is learned from commits in the memory outside this repository. `hunch private` and `hunch shared` set this for you |
+| `--private-sync`, `--shared-sync` | Save what is learned from commits in the memory outside this repository. `hunch private --repo <address>` and `hunch shared --repo <address>` set this for you |
 | `--details` | Print every step |
 
 ```bash
@@ -106,7 +106,7 @@ Where the map of your code is kept. `"local"` keeps it out of git, and each copy
 
 ### `memory`
 
-Where records live when the project also has a [private or shared memory](features/team.md). `hunch private` and `hunch shared --migrate` write it for you.
+Where records live when the project also has a [private or shared memory](features/team.md). `hunch private --repo <address>` and `hunch shared --migrate` write it for you.
 
 | Name | Effect | Default |
 | --- | --- | --- |

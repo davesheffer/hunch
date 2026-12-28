@@ -11,6 +11,7 @@ import { indexRepo } from "../extractors/indexer.js";
 import { isParserLoadError } from "../extractors/nativeTreeSitter.js";
 import { isGitRepo, fileAtRef, rangeFilesOrNull, revExists } from "../extractors/git.js";
 import { ensureSharedOverlayPointer } from "../integrations/worktree.js";
+import { removeWorktreeCommand, worktreeRecordsCommand } from "./worktreeRemoveCommand.js";
 import { refreshLocalIndex } from "../integrations/gitFootprint.js";
 import { stowWaiting } from "../integrations/sync.js";
 import { policyNotCommitted, describePolicyNotCommitted } from "../integrations/gitignore.js";
@@ -253,7 +254,7 @@ export function registerMemoryCommands(program: Command): void {
     });
 
   // ---- worktree (one-command worktree wired into Hunch) ----------------------
-  program
+  const worktreeCmd = program
     .command("worktree <path>")
     .description("Create a git worktree that already has the project's memory.")
     .option("-b, --branch <name>", "create the worktree on a NEW branch")
@@ -339,6 +340,20 @@ export function registerMemoryCommands(program: Command): void {
         `  (needs \`hunch\` installed globally; a worktree has no node_modules of its own)`,
       );
     });
+
+  worktreeCmd
+    .command("remove <path>")
+    .description("Remove a worktree and keep the memory that no commit has. Shows what goes, and asks before anything of yours does.")
+    .option("--dry-run", "show what would happen; change nothing")
+    .action((path: string, opts: { dryRun?: boolean }) => removeWorktreeCommand(path, opts));
+
+  worktreeCmd
+    .command("records")
+    .description("List the records saved from removed worktrees.")
+    .option("--show <id>", "print one of them")
+    .option("--restore <ids...>", "bring them back into this checkout, never over another version")
+    .option("--forget <ids...>", "delete these copies for good. Shows them and asks first")
+    .action((opts: { show?: string; restore?: string[]; forget?: string[] }) => worktreeRecordsCommand(opts));
 
   // ---- workspaces / branches (workspace ledger — docs/workspace-ledger.md) ---------------
   // One shared code path (src/integrations/workspaceLedger.ts): this machine is always read

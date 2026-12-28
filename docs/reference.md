@@ -699,6 +699,9 @@ hunch adopt-drafts [options]
 | --- | --- |
 | `--dry-run` | Show what would happen and change nothing. |
 | `--private` | Work with the private or shared memory outside this repository. |
+| `--undo` | The other way: make accepted decisions that no person confirmed drafts again. |
+| `--only <ids...>` | With --undo: only these decisions. |
+| `--keep <ids...>` | With --undo: leave these decisions accepted. |
 
 ## Sign off
 
@@ -1082,7 +1085,7 @@ hunch footprint [options]
 
 ### hunch shared
 
-Keep the project's memory in one repository the whole team uses.
+Keep the project's memory in one repository the whole team uses. Without a folder or an option it shows what would change, and asks you.
 
 ```
 hunch shared [dir] [options]
@@ -1099,7 +1102,7 @@ hunch shared [dir] [options]
 
 ### hunch private
 
-Keep the memory outside this repository.
+Keep the memory outside this repository. Without a folder or an option it shows what would change, and asks you.
 
 ```
 hunch private [dir] [options]
@@ -1143,6 +1146,32 @@ hunch worktree <path> [options]
 | `-b, --branch <name>` | Create the worktree on a NEW branch. |
 | `--no-share` | Don't connect it to the memory outside this repository. |
 | `--no-index` | Don't read the code yet. |
+
+#### hunch worktree remove
+
+Remove a worktree and keep the memory that no commit has. Shows what goes, and asks before anything of yours does.
+
+```
+hunch worktree remove <path> [options]
+```
+
+| Option | What it does |
+| --- | --- |
+| `--dry-run` | Show what would happen and change nothing. |
+
+#### hunch worktree records
+
+List the records saved from removed worktrees.
+
+```
+hunch worktree records [options]
+```
+
+| Option | What it does |
+| --- | --- |
+| `--show <id>` | Print one of them. |
+| `--restore <ids...>` | Bring them back into this checkout, never over another version. |
+| `--forget <ids...>` | Delete these copies for good. |
 
 ### hunch workspaces
 

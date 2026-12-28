@@ -10,6 +10,7 @@ import { tidyUp } from "./fixtures.js";
 const STUB = `import * as fs from "node:fs"; const a = process.argv.slice(2); if (!["integrations", "init"].includes(a[0])) process.stdin.resume(); else {
 fs.appendFileSync(process.env.RUN_LOG, a.join(" ") + "\\n"); const f = ".claude/settings.json"; if (fs.existsSync(f)) fs.writeFileSync(f, fs.readFileSync(f, "utf8").replace(/(davesheffer\\/hunch@)\\d+\\.\\d+\\.\\d+/g, (_, at) => at + "2.3.0"));
 fs.mkdirSync("node_modules/x", { recursive: true }); fs.writeFileSync("node_modules/x/y.js", ""); fs.mkdirSync(".claude/commands", { recursive: true }); fs.writeFileSync(".claude/commands/sync.md", "2.3.0");
+if (process.env.OLD_FORMAT && a[0] === "integrations") console.log("The memory is in an older format (v1). To bring it up: hunch migrate");
 if (process.env.UPDATE_FAILS) { console.log("CI workflow not updated: it was changed by hand"); process.exit(1); } }`;
 // The project's package manager is for the assistant to run, in the open. One that the plugin calls says so in a file.
 const NPM = `require("fs").appendFileSync(process.env.RUN_LOG, "npm " + process.argv.slice(2).join(" ") + "\\n"); process.exit(1);`;
@@ -106,6 +107,16 @@ test("update: what needs a hand is told once, not tried again by itself", (t) =>
   const r = run("update", "shop", { UPDATE_FAILS: "1" }); assert.equal(r.status, 1);
   assert.match(r.stdout, /could not finish updating shop[^]*Nothing was committed[^]*needs their hand[^]*it was changed by hand/); assert.equal(git("shop", "log", "--format=%s"), "a");
   git("shop", "checkout", "-q", "--", "."); assert.equal(say("shop", "s"), "");
+});
+
+test("update: an older memory format reaches the person, and nothing migrates by itself", (t) => {
+  const { git, repo, run, ran } = place(t); repo("shop"); repo("site");
+  const said = /It also said: "The memory is in an older format \(v1\)\. To bring it up: hunch migrate" Tell the user, and don't run it without their yes/;
+  assert.match(run("update", "shop", { OLD_FORMAT: "1" }).stdout, said);
+  assert.match(run("always", "site", { OLD_FORMAT: "1" }).stdout, said);
+  assert.equal(git("site", "log", "-1", "--format=%s"), "Update Hunch to 2.3.0");
+  assert.match(run("update", "shop", { OLD_FORMAT: "1" }).stdout, said, "and again while it is still so");
+  assert.doesNotMatch(ran(), /migrate/);
 });
 
 test("update: a project that has Hunch as a dependency is updated by its own package manager, which the plugin never runs", (t) => {

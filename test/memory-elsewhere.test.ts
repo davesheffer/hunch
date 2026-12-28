@@ -5,7 +5,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { cleanupDir, tempDir } from "./fixtures.js";
+import { cleanupDir, personTokenEnv, tempDir } from "./fixtures.js";
 import { hunchCliArgs } from "./cli-invocation.js";
 import { anyFileHolds, cli, hook, mcp, type Member } from "./team-fixture.js";
 
@@ -65,7 +65,7 @@ test("documents Hunch made from the memory go when the memory goes, and one it c
     commit(ann, "with documents");
     assert.match(git(ann, "grep", "-l", "KESTREL"), /docs\/adr\/[\s\S]*docs\/hld\/HLD\.md/);
 
-    const said = cli(ann, ["private", "--no-hook"]);
+    const said = cli(ann, ["private", "--no-hook"], { env: personTokenEnv(join(base, "person")) });
     commit(ann, "move");
     assert.deepEqual(git(ann, "grep", "-l", "KESTREL").split("\n"), ["docs/other.md"], "only the file somebody edited by hand is left");
     assert.match(said, /docs\/adr.*docs\/hld\/HLD\.md|docs\/hld\/HLD\.md.*docs\/adr/, "says which documents changed");

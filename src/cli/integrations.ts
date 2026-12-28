@@ -1,8 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Command } from "commander";
-import { findRoot, hunchPaths } from "../core/paths.js";
-import { CAPABILITIES, HARNESSES, expectedVersion, hooksToRenew, inspectIntegrations, integrationHealthFails, formatIntegrationHealth, newerHere, newerLine, repairIntegrationPins, type Capability, type Harness } from "../integrations/health.js";
+import { findRoot, hunchPaths, hunchPathsForDir } from "../core/paths.js";
+import { readManifest, SCHEMA_VERSION } from "../core/migrate.js";
+import { CAPABILITIES, HARNESSES, expectedVersion, hooksToRenew, inspectIntegrations, integrationHealthFails, formatIntegrationHealth, newerHere, newerLine, newerThanDeclaredLine, repairIntegrationPins, type Capability, type Harness } from "../integrations/health.js";
 import { HUNCH_VERSION } from "../core/version.js";
 import { refreshCiWorkflows } from "../integrations/ciAction.js";
 import { refreshGitHooks } from "../integrations/hooks.js";
@@ -11,6 +12,17 @@ import { refreshSlashCommands, renewClaudeHooks } from "../integrations/scaffold
 import { publishedMcpInvocation, resolveInvocation } from "./invocation.js";
 import { describeGitignoreUpgrade, describeMemoryIgnoreRule, memoryIgnoreRule, upgradeManagedGitignore } from "../integrations/gitignore.js";
 import { HunchStore } from "../store/hunchStore.js";
+
+/** An update leaves the records as they are: bringing them to a new format changes files the whole team shares. */
+function olderFormatLine(root: string): string {
+  try {
+    const store = new HunchStore(hunchPaths(root));
+    const paths = store.unified && store.privateDir ? hunchPathsForDir(store.privateDir) : hunchPaths(root);
+    store.close();
+    const from = existsSync(paths.hunch) ? readManifest(paths).schema_version : SCHEMA_VERSION;
+    return from < SCHEMA_VERSION ? `⚠ The memory here is still in an older format (v${from}, and this Hunch writes v${SCHEMA_VERSION}). It works as it is; the update did not change it. To bring it up, once everyone on the project has Hunch ${HUNCH_VERSION}: hunch migrate` : "";
+  } catch { return ""; /* doctor says what is wrong with the memory */ }
+}
 
 export function registerIntegrationCommands(program: Command, refreshGrounding: () => string[]): void {
   const integrations = program.command("integrations").description("Check how Hunch is connected to each assistant.");
@@ -38,8 +50,9 @@ export function registerIntegrationCommands(program: Command, refreshGrounding: 
   integrations.command("repair-pins")
     .description("Bring everything Hunch wrote in this project to one version.")
     .action(() => {
-      const root = findRoot(), newer = expectedVersion(root) === HUNCH_VERSION ? newerHere(root) : null;
-      if (newer) { console.error(`error: ${newerLine(newer)}`); process.exitCode = 1; return; }
+      // Never back to an older version, whichever of the two is behind.
+      const root = findRoot(), wanted = expectedVersion(root), newer = newerHere(root, wanted);
+      if (newer) { console.error(`error: ${wanted === HUNCH_VERSION ? newerLine(newer) : newerThanDeclaredLine(newer, wanted)}`); process.exitCode = 1; return; }
       const files = repairIntegrationPins(root, { fastHooks: true });
       // Nothing to repair is not a failure: `hunch update` ends here in every repository.
       const setUp = files.length > 0 || inspectIntegrations(root).harnesses.length > 0;
@@ -90,6 +103,8 @@ export function registerIntegrationCommands(program: Command, refreshGrounding: 
       } catch { /* doctor says what is wrong with the memory */ }
       const grounding = refreshGrounding();
       if (grounding.length) console.log(`Updated Hunch instructions: ${grounding.join(", ")}`);
+      const older = olderFormatLine(root);
+      if (older) console.log(older);
       if (!setUp) return;
       const report = inspectIntegrations(root);
       // An update that worked needs one line; `integrations check` has the full table.

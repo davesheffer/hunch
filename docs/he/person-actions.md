@@ -1,4 +1,4 @@
-<!-- follows 6040117e82ff -->
+<!-- follows 8d91e243508a -->
 # אילו פעולות דורשות אדם
 
 עוזר יכול להציע, לכתוב טיוטות ולהתנגד. כמה דברים רק אתם יכולים לעשות. כאן נמצאת הרשימה, וגם איך Hunch יודע שזה אתם.
@@ -10,6 +10,10 @@
 | לאשר רשומה, או לבטל את האישור | `hunch review --confirm <id>`, `--confirm-file <file>`, `--unconfirm <id>` |
 | לקבל או לזרוק טיוטה של החלטה | `hunch review --accept <id>`, `--accept-verified`, `--reject <id>`, `hunch restore <id>` כשהטיוטה חוזרת כהחלטה שהתקבלה |
 | לקבל בבת אחת את כל הטיוטות שמחכות, כהמלצות בלבד | `hunch adopt-drafts` |
+| להחזיר למצב טיוטה החלטות שהתקבלו ואף אחד לא אישר | `hunch adopt-drafts --undo` |
+| להגדיר זיכרון מחוץ לפרויקט בלי לומר איפה | `hunch private` או `hunch shared` בלי תיקייה ובלי אפשרות |
+| להסיר worktree שיש בו קבצים שלכם ש-git מתעלם מהם, או שינויים של Hunch בקבצים שנכנסו ל-commit | `hunch worktree remove <path>` |
+| למחוק רשומות שנשמרו מ-worktree שהוסר | `hunch worktree records --forget <id>` |
 | לתת ל-Hunch לקבל או לזרוק טיוטות במקומכם | `hunch auto-review --apply` |
 | לסגור עניין של מסמכי החלטות שיובאו ושל כפילויות | `hunch review --approve-import`, `--decline-import`, `--reject-duplicates` |
 | לשנות, להסיר או להחזיר כלל | `hunch edit`, `hunch link`, `hunch remove`, `hunch restore`, `hunch replace` |

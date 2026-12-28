@@ -41,29 +41,36 @@ test("orphanedCommitDecisions excludes unresolvable and unknown statuses", () =>
   assert.deepEqual(orphanedCommitDecisions(decisions, (s) => map[s]!).map((d) => d.id), ["a"]);
 });
 
-test("planCommitRepair rewrites a unique match by files", () => {
+const none = () => null;
+const never = () => false;
+
+test("planCommitRepair rewrites to the one commit that carries the change, also one from before the range", () => {
   const orphaned = [D({ id: "dec_1", commit: "sha_old", related_files: ["src/feature.ts"] })];
   const candidates: CommitCandidate[] = [{ sha: "sha_new", files: ["src/feature.ts", "README.md"] }, { sha: "sha_other", files: ["x.ts"] }];
-  const plan = planCommitRepair(orphaned, candidates);
-  assert.deepEqual(plan.rewrites, [{ id: "dec_1", from: "sha_old", to: "sha_new" }]);
-  assert.deepEqual(plan.records, ["dec_1"]);
+  const plan = planCommitRepair(orphaned, candidates, none, never, () => ["sha_new"]);
+  assert.deepEqual(plan, { rewrites: [{ id: "dec_1", from: "sha_old", to: "sha_new" }], records: ["dec_1"], unsure: [] });
+  assert.equal(planCommitRepair(orphaned, candidates, none, never, () => ["sha_earlier"]).rewrites[0]!.to, "sha_earlier");
 });
 
-test("planCommitRepair: two superset candidates are ambiguous", () => {
+test("planCommitRepair: several commits that fit, none, or no answer from git: it is not sure and picks none", () => {
   const orphaned = [D({ id: "dec_1", commit: "sha_old", related_files: ["src/a.ts"] })];
   const candidates: CommitCandidate[] = [{ sha: "s1", files: ["src/a.ts"] }, { sha: "s2", files: ["src/a.ts", "b.ts"] }];
-  assert.deepEqual(planCommitRepair(orphaned, candidates), { rewrites: [], records: [] });
+  for (const fits of [["s1", "s2"], [], null]) {
+    assert.deepEqual(planCommitRepair(orphaned, candidates, none, never, () => fits), { rewrites: [], records: [], unsure: [{ id: "dec_1", from: "sha_old", fits }] });
+  }
+  // One commit with the right file names proves nothing by itself.
+  assert.deepEqual(planCommitRepair(orphaned, candidates.slice(0, 1), none, never, () => []).rewrites, []);
 });
 
 test("planCommitRepair: no candidate covers every related file", () => {
   const orphaned = [D({ id: "dec_1", commit: "sha_old", related_files: ["src/a.ts", "src/b.ts"] })];
-  assert.deepEqual(planCommitRepair(orphaned, [{ sha: "s1", files: ["src/a.ts"] }]), { rewrites: [], records: [] });
+  assert.deepEqual(planCommitRepair(orphaned, [{ sha: "s1", files: ["src/a.ts"] }]), { rewrites: [], records: [], unsure: [] });
 });
 
 test("planCommitRepair: empty or glob-only related files never match", () => {
   const candidates: CommitCandidate[] = [{ sha: "s1", files: ["src/a.ts"] }];
-  assert.deepEqual(planCommitRepair([D({ id: "d1", commit: "o", related_files: [] })], candidates), { rewrites: [], records: [] });
-  assert.deepEqual(planCommitRepair([D({ id: "d2", commit: "o", related_files: ["src/**"] })], candidates), { rewrites: [], records: [] });
+  assert.deepEqual(planCommitRepair([D({ id: "d1", commit: "o", related_files: [] })], candidates), { rewrites: [], records: [], unsure: [] });
+  assert.deepEqual(planCommitRepair([D({ id: "d2", commit: "o", related_files: ["src/**"] })], candidates), { rewrites: [], records: [], unsure: [] });
 });
 
 test("planCommitRepair: a same-patch-id candidate beats the unique file-superset candidate (#450)", () => {
@@ -76,17 +83,16 @@ test("planCommitRepair: a same-patch-id candidate beats the unique file-superset
   ];
   const patch = new Map([["sha_old", "p1"], ["sha_true", "p1"], ["sha_release", "p2"]]);
   const patchIdOf = (sha: string) => patch.get(sha) ?? null;
-  assert.deepEqual(planCommitRepair(orphaned, candidates).rewrites, [{ id: "dec_1", from: "sha_old", to: "sha_release" }], "file matching alone picks the wrong commit");
   assert.deepEqual(planCommitRepair(orphaned, candidates, patchIdOf).rewrites, [{ id: "dec_1", from: "sha_old", to: "sha_true" }]);
 });
 
-test("planCommitRepair: two same-patch-id candidates are ambiguous; no patch-id match falls back to files (#450)", () => {
+test("planCommitRepair: two same-patch-id candidates are ambiguous; no patch-id match falls back to content (#450)", () => {
   const orphaned = [D({ id: "dec_1", commit: "sha_old", related_files: ["src/a.ts"] })];
   const candidates: CommitCandidate[] = [{ sha: "sha_x", files: ["src/a.ts"] }, { sha: "sha_y", files: ["src/b.ts"] }];
   const twice = new Map([["sha_old", "p1"], ["sha_x", "p1"], ["sha_y", "p1"]]);
   assert.deepEqual(planCommitRepair(orphaned, candidates, (s) => twice.get(s) ?? null).rewrites, [], "never guess between identical changes");
-  const none = new Map([["sha_old", "p1"], ["sha_x", "p2"]]);
-  assert.deepEqual(planCommitRepair(orphaned, candidates, (s) => none.get(s) ?? null).rewrites, [{ id: "dec_1", from: "sha_old", to: "sha_x" }], "a multi-commit squash never matches by patch-id; files still decide");
+  const differs = new Map([["sha_old", "p1"], ["sha_x", "p2"]]);
+  assert.deepEqual(planCommitRepair(orphaned, candidates, (s) => differs.get(s) ?? null, never, () => ["sha_x"]).rewrites, [{ id: "dec_1", from: "sha_old", to: "sha_x" }], "a multi-commit squash never matches by patch-id; its content decides");
 });
 
 test("repairDecisionCommit rewrites commit and matching evidence together, preserving other evidence", () => {
@@ -279,8 +285,8 @@ test("planCommitRepair: a missing commit with no patch-id match is never file-gu
   const d = D({ id: "dec_1", commit: "gone", related_files: ["src/a.ts"], provenance: { source: "llm_draft", confidence: 0.5, evidence: ["commit:gone", `${PATCH_ID_PREFIX}${PID}`] } } as Partial<Decision> & { id: string });
   const candidates: CommitCandidate[] = [{ sha: "unrelated", files: ["src/a.ts"] }];
   const ids: Record<string, string> = { unrelated: "b".repeat(40) };
-  assert.deepEqual(planCommitRepair([d], candidates, (sha) => ids[sha] ?? null, () => true).rewrites, []);
-  assert.equal(planCommitRepair([d], candidates, (sha) => ids[sha] ?? null, () => false).rewrites.length, 1, "control: a present orphan keeps the file fallback");
+  assert.deepEqual(planCommitRepair([d], candidates, (sha) => ids[sha] ?? null, () => true, () => ["unrelated"]).rewrites, []);
+  assert.equal(planCommitRepair([d], candidates, (sha) => ids[sha] ?? null, never, () => ["unrelated"]).rewrites.length, 1, "control: a present orphan is compared by content");
 });
 
 test("repairDecisionCommit replaces the patch-id tag with the new commit's, or drops it", () => {

@@ -5,10 +5,10 @@
  * per-commit SHAs are never its ancestors, so a decision citing one of them
  * becomes orphaned. This module matches each orphaned decision to exactly one
  * newly merged commit: the candidate
- * with the same patch-id, or failing that the ONE whose changed files are a
- * superset of the decision's related_files. Zero or multiple qualifying
- * candidates means "don't guess" — same discipline as repair.ts's
- * rename-repair.
+ * with the same patch-id, or failing that the ONE commit of the whole history
+ * since then that carries most of the original's changed lines. File names only
+ * say that it is worth looking. Zero or multiple qualifying commits means "don't
+ * guess" — same discipline as repair.ts's rename-repair.
  */
 import { createHash } from "node:crypto";
 import type { Decision } from "./types.js";
@@ -45,6 +45,16 @@ export interface CommitRepairPlan {
   rewrites: CommitRewrite[];
   /** Distinct decision ids the rewrites touch. */
   records: string[];
+  /** Decisions whose files point at a commit, while their content fits none or several. */
+  unsure?: CommitDoubt[];
+}
+
+/** A decision whose new commit can't be told; `fits` holds the commits that carry its change. */
+export interface CommitDoubt {
+  id: string;
+  from: string;
+  /** The commits that carry its change; null when git could not compare them. */
+  fits: string[] | null;
 }
 
 /** Evidence prefix for the `git patch-id --stable` recorded when the decision was captured. */
@@ -83,11 +93,12 @@ export function orphanedCommitDecisions(
 /** Match each orphaned decision to exactly one candidate. A candidate with the
  *  same `git patch-id --stable` as the orphaned commit (a rebase- or
  *  single-commit squash-merge of it) is the strong match and wins. Only when
- *  no candidate shares the patch-id does it fall back to the one candidate
- *  whose changed files are a superset of the decision's related_files
- *  (non-empty, no globs) -- needed for a squash of several commits, whose
- *  patch-id never equals any one of them, but weak: shared files like
- *  CHANGELOG.md often have one wrong superset (#450).
+ *  no candidate shares the patch-id, and a candidate changed all of the
+ *  decision's related_files (non-empty, no globs), is the content compared --
+ *  needed for a squash of several commits, whose patch-id never equals any one
+ *  of them. `carrying` answers for the whole history, not only the candidates:
+ *  shared files like README.md often have one wrong superset in a range (#450),
+ *  while the right commit came in earlier. Null from it means git can't tell.
  *  When the orphaned commit object is gone (branch deleted + gc, or a clone
  *  that never fetched it), its patch-id can't be recomputed; the one recorded
  *  in evidence at capture time stands in, so a rebase/merge-queue rewrite
@@ -97,8 +108,10 @@ export function planCommitRepair(
   candidates: readonly CommitCandidate[],
   patchIdOf: (sha: string) => string | null = () => null,
   isMissing: (d: Decision) => boolean = () => false,
+  carrying: (sha: string) => readonly string[] | null = () => null,
 ): CommitRepairPlan {
   const rewrites: CommitRewrite[] = [];
+  const unsure: CommitDoubt[] = [];
   for (const d of orphaned) {
     const patchId = patchIdOf(d.commit!) ?? recordedPatchId(d);
     if (patchId) {
@@ -114,10 +127,13 @@ export function planCommitRepair(
     if (isMissing(d)) continue;
     const scope = (d.related_files ?? []).filter(isExactScope);
     if (scope.length === 0) continue;
-    const supersets = candidates.filter((c) => scope.every((f) => c.files.includes(f)));
-    if (supersets.length === 1) rewrites.push({ id: d.id, from: d.commit!, to: supersets[0]!.sha });
+    if (!candidates.some((c) => scope.every((f) => c.files.includes(f)))) continue;
+    const fits = carrying(d.commit!);
+    if (!fits) { unsure.push({ id: d.id, from: d.commit!, fits: null }); continue; }
+    if (fits.length === 1) rewrites.push({ id: d.id, from: d.commit!, to: fits[0]! });
+    else unsure.push({ id: d.id, from: d.commit!, fits: [...fits] });
   }
-  return { rewrites, records: [...new Set(rewrites.map((r) => r.id))] };
+  return { rewrites, records: [...new Set(rewrites.map((r) => r.id))], unsure };
 }
 
 /** Queued entries that are still answerable: the decision exists, still cites `from`, and is live. */

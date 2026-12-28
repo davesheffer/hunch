@@ -19,6 +19,7 @@ const PLATFORM_RUNNER_OS = Object.freeze({ "windows-latest": "Windows", "macos-l
 // The `process.platform` a shard manifest records on each platform runner.
 const PLATFORM_NODE_PLATFORM = Object.freeze({ "windows-latest": "win32", "macos-latest": "darwin" });
 // The Node line each verdict judges; the shards' own setup-node pins it.
+const NODE22_MAJOR = 22;
 const NODE24_MAJOR = 24;
 const PLATFORM_NODE_MAJOR = 22;
 
@@ -92,6 +93,8 @@ export const SHARD_PROFILES = Object.freeze({
       "test/team-policy-sync-gap.test.ts": 36,
       "test/hld.test.ts": 35,
       "test/team-of-five.test.ts": 35,
+      "test/worktree-removal.test.ts": 25,
+      "test/worktree-remove-cli.test.ts": 25,
       "test/uninstall.test.ts": 33,
       "test/hooks-only-where-set-up.test.ts": 31,
       "test/team-thinking.test.ts": 31,
@@ -143,6 +146,7 @@ export const SHARD_PROFILES = Object.freeze({
   platform: Object.freeze({
     defaultWeight: 1,
     weights: Object.freeze({
+      "test/worktree-removal.test.ts": 90,
       "test/team-matrix-e2e.test.ts": 281,
       "test/workspaces.test.ts": 96,
       "test/task-selection.test.ts": 79,
@@ -368,6 +372,18 @@ export function verifyNode24Evidence({ dir, commit, total }) {
   return { errors, shards: manifests.length, files: manifests[0]?.input?.length ?? 0 };
 }
 
+/** Node 22 on a push: the shards and the delegated gate. The npm package is built on Node 24 only. */
+export function verifyNode22Evidence({ dir, commit, total }) {
+  const errors = [];
+  const found = collectEvidence(dir, ["test-shard-manifest.json", "release-gate.json"]);
+  const manifests = readJsonEvidence(found["test-shard-manifest.json"], errors);
+  errors.push(...verifyShardManifests(manifests, { total, commit, expectedInput: suiteTestFiles(), node: NODE22_MAJOR, platform: "linux", profile: "suite" }));
+  const gates = readJsonEvidence(found["release-gate.json"], errors);
+  if (gates.length !== 1) errors.push(`expected exactly one release-gate.json, found ${gates.length}`);
+  else errors.push(...verifyDelegatedGateReceipt(gates[0], commit, { node: NODE22_MAJOR }));
+  return { errors, shards: manifests.length, files: manifests[0]?.input?.length ?? 0 };
+}
+
 /** The shards alone, for a release that reuses or splits its test stage. */
 export function verifyTestEvidence({ dir, commit, total }) {
   const errors = [];
@@ -409,13 +425,14 @@ export function verifyPlatformEvidence({ dir, commit, total, os }) {
 }
 
 const USAGE = `usage:
+  node tooling/test-shard.mjs verify-node22 --dir <evidence-dir> --commit <sha> --total <n>
   node tooling/test-shard.mjs verify-node24 --dir <evidence-dir> --commit <sha> --total <n>
   node tooling/test-shard.mjs verify-tests --dir <evidence-dir> --commit <sha> --total <n>
   node tooling/test-shard.mjs verify-platform --dir <evidence-dir> --commit <sha> --total <n> --os <windows-latest|macos-latest>`;
 
 function parseCli(argv) {
   const [command, ...rest] = argv;
-  const allowed = command === "verify-node24" || command === "verify-tests" ? ["--dir", "--commit", "--total"]
+  const allowed = ["verify-node22", "verify-node24", "verify-tests"].includes(command) ? ["--dir", "--commit", "--total"]
     : command === "verify-platform" ? ["--dir", "--commit", "--total", "--os"]
       : null;
   if (!allowed) throw new Error(`unknown subcommand: ${command ?? "(none)"}`);
@@ -444,7 +461,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   }
   let verdict;
   try {
-    verdict = cli.command === "verify-node24" ? verifyNode24Evidence(cli)
+    verdict = cli.command === "verify-node22" ? verifyNode22Evidence(cli)
+      : cli.command === "verify-node24" ? verifyNode24Evidence(cli)
       : cli.command === "verify-tests" ? verifyTestEvidence(cli) : verifyPlatformEvidence(cli);
   } catch (error) {
     verdict = { errors: [error.message], shards: 0, files: 0 };

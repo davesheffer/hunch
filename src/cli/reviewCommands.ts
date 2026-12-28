@@ -10,11 +10,11 @@ import { HunchStore } from "../store/hunchStore.js";
 import { JsonStore } from "../store/jsonStore.js";
 import { recordArrivedIn, settleLandings, trackedRecords } from "../extractors/landing.js";
 import { selectProvider } from "../synthesis/provider.js";
-import { isGitRepo, headSha, revExists, gitMemoryLog, memoryMoveDiff, revertMemoryMove, pushCurrentBranch, commitRepairStatusAgainst, commitPatchIds, isCompleteRepo, mergeRangeChanges, commitsExist } from "../extractors/git.js";
+import { isGitRepo, headSha, revExists, gitMemoryLog, memoryMoveDiff, revertMemoryMove, pushCurrentBranch, commitRepairStatusAgainst, commitPatchIds, commitsCarrying, isCompleteRepo, mergeRangeChanges, commitsExist } from "../extractors/git.js";
 import { parseMemoryLog, type MemoryMove } from "../core/memorylog.js";
 import { memoryFor, type MemoryFor } from "../extractors/featurelog.js";
 import { commitMoves } from "../extractors/moves.js";
-import { orphanedCommitDecisions, planCommitRepair, recordedPatchId, repairDecisionCommit, pickRewrite, commitRepairReviewHash, mergeRewrites, firstFor, deadRewrites, resolvedRewriteIds, withoutDropped, addDropped, withheldForUnresolvableTo, type CommitRewrite, type DroppedRewrite } from "../core/commitrepair.js";
+import { orphanedCommitDecisions, planCommitRepair, recordedPatchId, repairDecisionCommit, pickRewrite, commitRepairReviewHash, mergeRewrites, firstFor, deadRewrites, resolvedRewriteIds, withoutDropped, addDropped, withheldForUnresolvableTo, type CommitDoubt, type CommitRewrite, type DroppedRewrite } from "../core/commitrepair.js";
 import { readPendingRepairs, writePendingRepairs, readDroppedRepairs, writeDroppedRepairs, withheldRewrites } from "../core/repairqueue.js";
 import { unconnectedTeam, UNCONNECTED_LINE } from "../integrations/team.js";
 import { effectiveForbids } from "../core/constraintmatch.js";
@@ -793,9 +793,16 @@ export function registerReviewCommands(program: Command): void {
         const taggedShas = new Set(decisions.filter((d) => d.commit && recordedPatchId(d) !== null).map((d) => d.commit!));
         const statusOf = (sha: string) => statusMemo.get(sha) ?? statusMemo.set(sha, commitRepairStatusAgainst(sha, [newRef, "HEAD"], root, { probeMissing: taggedShas.has(sha) })).get(sha)!;
         const orphaned = candidates.length ? orphanedCommitDecisions(decisions, statusOf) : [];
+        // The whole history HEAD has, not only the range: the commit that took the work in may be older.
+        const tip = !rangeResolves || commitRepairStatusAgainst(newRef, ["HEAD"], root) === "current" ? "HEAD" : newRef;
+        const carryMemo = new Map<string, string[] | null>();
+        const carrying = (sha: string): string[] | null => {
+          if (!carryMemo.has(sha)) carryMemo.set(sha, commitsCarrying(sha, tip, root));
+          return carryMemo.get(sha)!;
+        };
         const patchIds = orphaned.length ? commitPatchIds([...orphaned.map((d) => d.commit!), ...candidates.map((c) => c.sha)], root) : new Map<string, string>();
         const freshPlan = candidates.length
-          ? planCommitRepair(orphaned, candidates, (sha) => patchIds.get(sha) ?? null, (d) => statusOf(d.commit!) === "missing")
+          ? planCommitRepair(orphaned, candidates, (sha) => patchIds.get(sha) ?? null, (d) => statusOf(d.commit!) === "missing", carrying)
           : { rewrites: [], records: [] };
         // Always persisted (local-only file): a hook-time detection survives for a later human --apply.
         let freshMatches = withoutDropped(freshPlan.rewrites, dropped);
@@ -824,6 +831,41 @@ export function registerReviewCommands(program: Command): void {
         }
         if (freshMatches.length) saveQueue(mergeRewrites(freshMatches, queue));
 
+        // Before 2.5 a match by file names alone was queued. Look at what each entry's commits changed:
+        // the preview puts the right commit in, or takes the entry out and says why; an apply that was
+        // reviewed before this look writes nothing. The hook leaves it to the next look.
+        const sameSha = (a: string, b: string): boolean => a.startsWith(b) || b.startsWith(a);
+        const doubts: CommitDoubt[] = [...freshPlan.unsure ?? []];
+        const contentAgrees = new Set<CommitRewrite>();
+        if (!opts.fromHook && !opts.drop && queue.length) {
+          const here = commitsExist(queue.map((r) => r.to), root);
+          const ids = commitPatchIds(queue.flatMap((r) => [r.from, r.to]), root);
+          const checked = queue.map((r): { was: CommitRewrite; now: CommitRewrite | null } => {
+            const d = firstFor(decisions, r.id);
+            if (!d || (here && !here.has(r.to))) return { was: r, now: r };
+            const from = ids.get(r.from) ?? recordedPatchId(d);
+            if (from && from === ids.get(r.to)) return { was: r, now: r };
+            const fits = carrying(r.from);
+            if (!fits) return { was: r, now: r }; // git can't tell: the preview says so
+            const [fit] = fits;
+            if (fits.length !== 1 || !fit) {
+              if (!doubts.some((x) => x.id === r.id)) doubts.push({ id: r.id, from: r.from, fits });
+              return { was: r, now: null };
+            }
+            const now = sameSha(fit, r.to) ? r : { id: r.id, from: r.from, to: fit };
+            contentAgrees.add(now);
+            return { was: r, now };
+          });
+          const wrong = checked.filter((c) => c.now !== c.was);
+          if (opts.apply && wrong.some((c) => !opts.only || c.was.id === opts.only)) {
+            return fail(`the proposed commit does not carry the change of ${wrong.map((c) => c.was.id).join(", ")}. Nothing changed; run hunch repair-provenance to see the corrected list.`);
+          }
+          if (!opts.apply && wrong.length) saveQueue(withoutDropped(checked.flatMap((c) => c.now ?? []), dropped));
+        }
+        if (!opts.quiet && !opts.apply) for (const x of doubts.filter((d) => !opts.only || d.id === opts.only)) {
+          console.log(`Not sure about ${x.id} (${x.from}): ${!x.fits ? "git could not compare the commits here" : x.fits.length ? `${x.fits.length} commits carry its change (${x.fits.join(", ")})` : "no commit here carries most of its change"}, so none was picked.`);
+        }
+
         if (opts.drop) {
           const before = queue.length;
           const target = firstFor(queue, opts.drop);
@@ -842,7 +884,7 @@ export function registerReviewCommands(program: Command): void {
 
         // Deliberately before the --only messages.
         if (!queue.length) {
-          if (!opts.quiet) console.log("✓ Nothing to repair — no orphaned commit reference matched unambiguously, and nothing queued from an earlier run.");
+          if (!opts.quiet) console.log(doubts.length ? "Nothing to repair by itself." : "✓ Nothing to repair — no orphaned commit reference matched unambiguously, and nothing queued from an earlier run.");
           return;
         }
 
@@ -856,6 +898,7 @@ export function registerReviewCommands(program: Command): void {
             if (!opts.quiet) console.log(`"${opts.only}" was pruned earlier in this run — nothing left to do.`);
             return;
           }
+          if (doubts.some((x) => x.id === opts.only)) return;
           if (!opts.fromHook) fail(`no queued or matched entry for "${opts.only}"`);
           return;
         }
@@ -897,7 +940,8 @@ export function registerReviewCommands(program: Command): void {
                 : reason === "withheld" ? "proposed replacement commit doesn't resolve in this repository — --apply would leave it queued"
                 : reason === "duplicate" ? "another queued entry for this same decision would be applied instead — --apply would leave this one queued"
                 : samePatch ? "same patch-id: identical change"
-                : "file match only — check the diff before applying";
+                : contentAgrees.has(r) ? "the only commit that carries this change"
+                : "file match only — the changes could not be compared; check the diff before applying";
               console.log(`  ${r.id}  ${r.from} → ${r.to}${label ? `  (${label})` : ""}`);
             }
             const reviewHash = commitRepairReviewHash(queue, withheldRewrites(root, queue));

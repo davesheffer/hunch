@@ -111,7 +111,7 @@
     <div class="clog">
       <div class="clog-group">
         <div class="clog-date">Dec 28, 2026</div>
-        <div class="clog-row"><span class="rel-tag">v2.5.0</span><span class="clog-t"><b>What Hunch drafts from a commit is saved as a draft, not as a decision</b> — your assistant still sees it, marked as a draft, and it blocks nothing. The code graph stays out of git unless your project already commits it, a merge leaves the instruction files alone, and when the plugin has the same version as the project, the project's hooks start on a new machine without waiting for a download.</span></div>
+        <div class="clog-row"><span class="rel-tag">v2.5.0</span><span class="clog-t"><b>What Hunch drafts from a commit is saved as a draft, and a worktree can go without losing its records</b> — your assistant still sees a draft, marked as one, and it blocks nothing. <code>hunch worktree remove</code> saves the records no commit has before Git removes the worktree, <code>hunch adopt-drafts --undo</code> takes a bulk yes back, and a bare <code>hunch private</code> or <code>hunch shared</code> asks first. A few broken files no longer stop the code graph. The code graph stays out of git unless your project already commits it, a merge leaves the instruction files alone, and when the plugin has the same version as the project, the project's hooks start on a new machine without waiting for a download.</span></div>
       </div>
       <div class="clog-group">
         <div class="clog-date">Dec 27, 2026</div>

@@ -9,6 +9,10 @@ An assistant may suggest, write drafts and object. A few things only you can do.
 | Sign a record, or take the signature back | `hunch review --confirm <id>`, `--confirm-file <file>`, `--unconfirm <id>` |
 | Accept or drop a draft decision | `hunch review --accept <id>`, `--accept-verified`, `--reject <id>`, `hunch restore <id>` when it brings the draft back as accepted |
 | Accept every waiting draft at once, as advice | `hunch adopt-drafts` |
+| Make accepted decisions that nobody confirmed drafts again | `hunch adopt-drafts --undo` |
+| Set up a memory outside the project without saying where | `hunch private` or `hunch shared` with no folder or option |
+| Remove a worktree that has ignored files of yours, or changes of Hunch's to committed files | `hunch worktree remove <path>` |
+| Delete records that were saved from a removed worktree | `hunch worktree records --forget <id>` |
 | Let Hunch accept or drop drafts for you | `hunch auto-review --apply` |
 | Settle imported decision documents and doubles | `hunch review --approve-import`, `--decline-import`, `--reject-duplicates` |
 | Change, remove or bring back a rule | `hunch edit`, `hunch link`, `hunch remove`, `hunch restore`, `hunch replace` |

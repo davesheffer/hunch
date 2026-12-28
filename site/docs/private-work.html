@@ -79,11 +79,12 @@
 <h2 id="on-another-computer">On another computer<a class="anchor" href="#on-another-computer" aria-label="Link to On another computer">#</a></h2>
 <p>The project doesn't say where its private memory is, so another computer, a cloud session or a teammate finds none. Hunch says so there, and saves nothing until you connect it:</p>
 <div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch private --repo git@github.com:acme/shop-private.git</code></pre></div>
-<p>Plain <code>hunch private</code> would start a second, empty memory.</p>
+<p>Plain <code>hunch private</code> only shows how things are and what it would set up. Agreeing to that here would start a second, empty memory.</p>
 <p>What you save on one computer reaches the other when a session starts there, or about a minute later. A teammate who had the memory in the code repository loses it with the pull that brings the move, until they connect too.</p>
 <p>Your assistant and your terminal still see everything, as one memory.</p>
 <h2 id="private-or-shared">Private or shared?<a class="anchor" href="#private-or-shared" aria-label="Link to Private or shared?">#</a></h2>
 <p><code>hunch private</code> and <code>hunch shared</code> are the same idea. With <code>shared</code>, the address is written into the project, so that teammates can connect. With <code>private</code>, only you know it. See <a href="/docs/team">Team</a>.</p>
+<p>Without a folder or an option, both show what is connected now and what they would change, and then need a person's yes. A script that runs them bare stops with exit code 4 and changes nothing. Name what you want, for example <code>--repo &lt;address&gt;</code>, and they act at once.</p>
 <h2 id="settings">Settings<a class="anchor" href="#settings" aria-label="Link to Settings">#</a></h2>
 <div class="tbl" tabindex="0" role="region" aria-label="Setting, Effect"><table><thead><tr><th scope="col">Setting</th><th scope="col">Effect</th></tr></thead><tbody><tr><td><code>hunch switches resume_private off</code></td><td>Leave private records out of the reminder when you return to a branch</td></tr><tr><td><code>HUNCH_PRIVATE_DIR</code></td><td>Use another folder in this terminal</td></tr><tr><td><code>memory</code> in <code>.hunch/config.json</code></td><td>Which kinds of records stay in the repository. See <a href="/docs/settings#memory">Settings</a></td></tr></tbody></table></div>
 <p><code>hunch memory-policy status</code> shows where records go now.</p>

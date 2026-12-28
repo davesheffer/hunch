@@ -326,7 +326,7 @@ test("a decision whose record came in with the squash is settled, not asked abou
   assert.equal(r.git("status", "--porcelain", "--untracked-files=no"), "", "a committed record is not touched");
 });
 
-test("a match by file names alone is still a question", async (t) => {
+test("a match by file names alone is not proposed, and is said to be unsure", async (t) => {
   const r = repo(t);
   r.git("checkout", "-qb", "feature");
   const d = await r.capture(r.commit("one"), "feature");
@@ -334,7 +334,9 @@ test("a match by file names alone is still a question", async (t) => {
   r.commit("one", "feat: something else in the same file");
   r.git("branch", "-qD", "feature");
   spawnSync(process.execPath, hunchCliArgs("repair-provenance", "--from-hook", "--quiet", "--range", "HEAD~1..HEAD"), { cwd: r.root, env, encoding: "utf8" });
-  assert.deepEqual(readPendingRepairs(r.root).map((x) => x.id), [d.decision!.id]);
+  assert.deepEqual(readPendingRepairs(r.root), []);
+  const look = spawnSync(process.execPath, hunchCliArgs("repair-provenance", "--range", "HEAD~1..HEAD"), { cwd: r.root, env, encoding: "utf8" });
+  assert.match(look.stdout, new RegExp(`Not sure about ${d.decision!.id} .*no commit here carries most of its change`));
   assert.equal(r.open((s) => s.recs("decisions")[0]!.commit), d.decision!.commit, "nothing written");
 });
 

@@ -41,6 +41,7 @@ const MAPPING: Record<string, { tests: string[]; via?: RegExp }> = {
   "src/integrations/hooks.ts": { tests: ["test/init-shared-autocommit.test.ts", "test/workspace-ledger.test.ts"] },
   "src/integrations/providers.ts": { tests: ["test/providers.test.ts"] },
   "src/integrations/registry.ts": { tests: ["test/registry.test.ts"] },
+  "src/integrations/worktreeRemoval.ts": { tests: ["test/worktree-removal.test.ts"] },
   "src/serve/writelock.ts": { tests: ["test/lock-parity.test.ts"] },
   "src/store/embedder.ts": { tests: ["test/embed.test.ts"] },
   "src/store/hunchStore.ts": { tests: ["test/workspace-ledger.test.ts"] },

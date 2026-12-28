@@ -67,10 +67,19 @@ test("PR CI proves the full gate, Node 24 package candidate, and Windows team Ma
   assert.match(node22, /^    name: ci \(\$\{\{ matrix\.node \}\}\)$/m, "the required Node 22 check is a matrix job");
   assert.match(node22, /^        node: \[22\]$/m, "its one-element matrix renders the name ci (22)");
   assert.match(node22, /node-version: \$\{\{ matrix\.node \}\}\n/);
-  assert.match(node22, /npm run build[\s\S]*HUNCH_TEST_COMPILED_CLI: "1"[\s\S]*npm run gate:release -- --output release-gate\.json/,
+  assert.match(node22, /npm run build[\s\S]*HUNCH_TEST_COMPILED_CLI: "1"[\s\S]*npm run gate:release -- --delegate-test --output release-gate\.json/,
     "the full Node 22 gate keeps every check while black-box journeys execute the compiled product CLI");
-  assert.match(node22, /if: github\.event_name != 'pull_request'[^\n]*\n[\s\S]*?run: npm run gate:release -- --output release-gate\.json/,
-    "Node 22 runs the complete, undelegated gate on every push to main");
+  assert.match(node22, /if: github\.event_name != 'pull_request'[^\n]*\n[\s\S]*?run: npm run gate:release -- --delegate-test --output release-gate\.json/,
+    "Node 22 runs every gate stage except the sharded test stage on every push to main");
+  assert.match(node22, /^    needs: \[[^\]]*\btest-shards-node22\b[^\]]*\]$/m);
+  assert.match(node22, /- name: Node 22 test shards finished green\n        if: github\.event_name != 'pull_request'\n[\s\S]*?run: test "\$SHARDS_RESULT" = success\n/,
+    "a push needs its own shard jobs green, memory-only or not: none may be skipped there");
+  assert.match(node22, /node tooling\/test-shard\.mjs verify-node22 [^\n]*--total 4\b/,
+    "ci (22) proves on a push that the shards covered the suite and the delegated gate passed the rest");
+  const shards22 = jobBlock(ci, "test-shards-node22");
+  assert.match(shards22, /^    if: github\.event_name != 'pull_request'$/m);
+  assert.match(shards22, /node-version: 22\n/);
+  assert.match(shards22, /HUNCH_TEST_SHARD_PROFILE: suite\n[\s\S]*?run: npm test$/m);
   assert.match(node22, /if: github\.event_name == 'pull_request'[^\n]*\n[\s\S]*?npm run typecheck/,
     "a Node 22 PR leg still proves strict types on the runtime floor");
   const gate24 = jobBlock(ci, "gate-node24");
@@ -103,7 +112,7 @@ test("PR CI proves the full gate, Node 24 package candidate, and Windows team Ma
     "every path, not just memory-only, requires this attempt's shard jobs green: stale same-SHA receipts never pass alone");
   // A shard count changed in one place but not the other would leave a shard unrun
   // or unverified: every `--total N` and `/N` must equal its matrix length.
-  for (const [shardJob, verdictJob] of [["test-shards", "ci-node24"], ["platform-matrix-safety", "platform-matrix-safety-verdict"]]) {
+  for (const [shardJob, verdictJob] of [["test-shards", "ci-node24"], ["test-shards-node22", "ci-node22"], ["platform-matrix-safety", "platform-matrix-safety-verdict"]]) {
     const shardBlock = jobBlock(ci, shardJob);
     const matrix = /^        shard: \[([^\]]*)\]$/m.exec(shardBlock);
     assert.ok(matrix, `${shardJob} declares a shard matrix`);
@@ -121,7 +130,7 @@ test("PR CI proves the full gate, Node 24 package candidate, and Windows team Ma
   assert.match(ci, /test\/team-matrix-e2e\.test\.ts/,
     "Windows exercises the real multi-clone team Matrix");
   assert.match(ci, /platform-matrix-safety\.json[\s\S]*uses: actions\/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02/);
-  for (const job of ['ci-node22', 'gate-node24', 'test-shards', 'platform-matrix-safety', 'python-state']) {
+  for (const job of ['ci-node22', 'gate-node24', 'test-shards', 'test-shards-node22', 'platform-matrix-safety', 'python-state']) {
     const block = jobBlock(ci, job);
     assert.match(block, /actions\/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10/,
       `${job} uses the reviewed checkout action`);

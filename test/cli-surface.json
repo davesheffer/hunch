@@ -1610,5 +1610,21 @@
         "title": "linked worktree of a temp repo: the shared hooks dir in the common git dir is still a plain install"
       }
     ]
+  },
+  "worktree records": {
+    "tests": [
+      {
+        "file": "test/worktree-remove-cli.test.ts",
+        "title": "a record nobody committed outlives its worktree and can be brought back, with auto_commit ${mode}"
+      }
+    ]
+  },
+  "worktree remove": {
+    "tests": [
+      {
+        "file": "test/worktree-remove-cli.test.ts",
+        "title": "a record nobody committed outlives its worktree and can be brought back, with auto_commit ${mode}"
+      }
+    ]
   }
 }

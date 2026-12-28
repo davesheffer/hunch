@@ -51,7 +51,7 @@ test("one failed language preserves the whole graph even when another language p
   store.json.ensureDirs();
   indexRepo(store, root, { churn: false });
   const before = snapshot(root);
-  writeFileSync(join(root, "alpha.ts"), "export function (");
+  for (const f of ["alpha", "b", "c", "d"]) writeFileSync(join(root, `${f}.ts`), "export function (");
   const scan = scanRepo(store, root, { churn: false });
   assert.equal(scan.result.coverage.find((c) => c.language === "python")?.parsed, 1);
   assert.throws(() => indexRepo(store, root, { churn: false }), /typescript.*alpha\.ts/);
