@@ -115,7 +115,7 @@ const unreadLanguages = (result: Pick<IndexResult, "coverage">): IndexResult["co
 /** One line per language left out of the graph because none of its files could be parsed. */
 export function describeUnreadLanguages(result: Pick<IndexResult, "coverage">): string[] {
   return unreadLanguages(result).map((item) =>
-    `${item.language} is not in the code graph: ${item.eligible === 1 ? "its only file" : `none of its ${item.eligible} files`} could be parsed (syntax errors). Everything else is.`);
+    `${item.language} is not in the code graph: ${item.eligible === 1 ? "its only file could not" : `none of its ${item.eligible} files could`} be parsed (syntax errors). Everything else is.`);
 }
 
 /** The refusal of assertNoTotalParseFailure: fixing a source file is enough to get past it. */
@@ -123,10 +123,34 @@ export class LanguageUnreadableError extends Error {
   constructor(message: string) { super(message); this.name = "LanguageUnreadableError"; }
 }
 
+/** Valid source per language. A grammar that can't read this is what is broken. */
+const SOUND: Record<string, readonly (readonly [file: string, source: string])[]> = {
+  typescript: [
+    ["a.ts", "export interface A { x: number }\nexport class B<T> implements A { x = 1; async go(n: T): Promise<T> { return n; } }\nexport const f = (a: A): number => a.x ?? 0;\n"],
+    ["a.tsx", "export const F = (p: { n: string }) => <div className=\"a\">{p.n}</div>;\n"],
+  ],
+  python: [["a.py", "import os\n\nclass A:\n    def go(self, n: int = 1) -> str:\n        return f\"{n}\"\n"]],
+  go: [["a.go", "package a\n\nimport \"fmt\"\n\ntype A struct{ N int }\n\nfunc (a *A) Go() string { return fmt.Sprint(a.N) }\n"]],
+  php: [["a.php", "<?php\nnamespace A;\nclass B { public function go(int $n): string { return (string) $n; } }\n"]],
+  yaml: [["a.yaml", "a:\n  - b: 1\n    c: \"d\"\n"]],
+  elixir: [["a.ex", "defmodule A do\n  def go(n), do: n + 1\nend\n"]],
+};
+const grammarReads = (language: string): boolean => {
+  const samples = SOUND[language] ?? [];
+  return samples.length > 0 && samples.every(([file, source]) => {
+    try { return !!parseSource(file, source, { throwOnParseError: true })?.parseable; }
+    catch (error) { if (isParserLoadError(error)) throw error; return false; }
+  });
+};
+/** So many broken files at once say more about the parser than about the files. */
+const FEW_FILES = 3;
+
 /** A whole-language failure can be a broken grammar, not a set of bad files.
  * Refuse the entire publication so cross-language edges and curated components
  * remain consistent with the previous symbols. A language the stored graph holds
- * nothing of has nothing to lose: it is left out and the rest is published. Read-only
+ * nothing of has nothing to lose: it is left out and the rest is published. So is one of very few
+ * files while its grammar reads valid source and other files were read: then the files are what is
+ * broken (#759). Read-only
  * scans retain coverage and issues for diagnostics; a valid empty scan is still publishable. */
 export function assertNoTotalParseFailure(scan: { result: Pick<IndexResult, "coverage">; issues: RepoSourceIssue[] }, store: HunchStore): void {
   let failed = unreadLanguages(scan.result);
@@ -136,7 +160,9 @@ export function assertNoTotalParseFailure(scan: { result: Pick<IndexResult, "cov
     const language = languageFor(symbol.file)?.id;
     if (language) stored.add(language);
   }, () => stored.clear());
-  failed = failed.filter((item) => stored.has(item.language));
+  // With nothing readable at all, the new graph would be an empty one.
+  const readsSome = scan.result.coverage.some((item) => item.parsed > 0);
+  failed = failed.filter((item) => stored.has(item.language) && !(readsSome && item.eligible <= FEW_FILES && grammarReads(item.language)));
   if (!failed.length) return;
   const details = failed.map((item) => {
     const first = scan.issues.find((issue) =>
@@ -997,7 +1023,13 @@ export function indexRepo(store: HunchStore, root: string, opts: IndexRepoOption
     throw new Error(`the project was not indexed: ${reason}. Decisions, rules and past bugs work without it.`, { cause: error });
   }
   clearGraphFailure(root);
-  if (!opts.graphOnly) store.json.replaceAll("components", scan.components);
+  if (!opts.graphOnly) {
+    // A part of the project whose files can't be read right now is still there, with what people wrote about it.
+    const fresh = new Set(scan.components.map((c) => c.id));
+    const unread = new Set(scan.issues.filter((i) => i.code === "parse_failed").map((i) => componentId(componentDir(i.path))));
+    const kept = store.json.loadAll("components").filter((c) => !fresh.has(c.id) && unread.has(c.id));
+    store.json.replaceAll("components", [...scan.components, ...kept]);
+  }
   return scan.result;
 }
 
