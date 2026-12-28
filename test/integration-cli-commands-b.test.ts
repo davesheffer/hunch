@@ -201,12 +201,18 @@ test("cli:adopt-drafts --undo: only what a capture wrote goes back, after a prev
       put("dec_un_signed", { status: "accepted", ...by("llm_draft+human_confirmed") });
       put("dec_un_agent", { status: "accepted", ...by("agent_recorded") });
       put("dec_un_topic", { status: "accepted", topic: "cache", ...by("llm_draft") });
-      put("dec_un_edited", { status: "accepted", ...by("llm_draft", ["edited 2026-01-02T00:00:00.000Z: clearer"]) });
+      put("dec_un_edited", { status: "proposed", ...by("llm_draft") });
+      put("dec_un_linked", { status: "proposed", ...by("llm_draft") });
+      put("dec_un_before", { status: "accepted", ...by("llm_draft") });
       put("dec_un_old", { status: "superseded", superseded_by: "dec_un_heir", ...by("llm_draft") });
       put("dec_un_heir", { status: "accepted", ...by("llm_draft") });
     });
     ok(f, ["adopt-drafts"]);
-    const ids = ["adopted", "older", "keep", "signed", "agent", "topic", "edited", "old", "heir"].map((n) => `dec_un_${n}`);
+    ok(f, ["edit", "dec_un_edited", "--text", "Sessions are verified with short-lived signed tokens."]);
+    ok(f, ["link", "dec_un_linked", "--add-file", "src/auth.ts"]);
+    // Older versions left only their commit's subject behind.
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-q", "--allow-empty", "--no-verify", "-m", "hunch: edit dec_un_before"], { cwd: f.root, stdio: "ignore" });
+    const ids = ["adopted", "older", "keep", "signed", "agent", "topic", "edited", "linked", "before", "old", "heir"].map((n) => `dec_un_${n}`);
     const state = (): string[] => ids.map((id) => JSON.stringify(readDecision(f, id)));
     const before = state();
     const dry = ok(f, ["adopt-drafts", "--undo", "--dry-run"]);
@@ -215,7 +221,7 @@ test("cli:adopt-drafts --undo: only what a capture wrote goes back, after a prev
     assert.match(dry, /can't tell which:\n(?: {2}dec_un_(?:older|keep) .*\n){2}/);
     const agent = run(f, ["adopt-drafts", "--undo"], { HUNCH_PERSON_TOKEN: "" });
     assert.equal(agent.status, 4, agent.out);
-    for (const id of ["dec_un_signed", "dec_un_agent", "dec_un_topic", "dec_un_edited", "dec_un_old", "dec_un_heir"]) {
+    for (const id of ["dec_un_signed", "dec_un_agent", "dec_un_topic", "dec_un_edited", "dec_un_linked", "dec_un_before", "dec_un_old", "dec_un_heir"]) {
       assert.doesNotMatch(dry, new RegExp(`${id}\\b`));
       const one = run(f, ["adopt-drafts", "--undo", "--only", id]);
       assert.equal(one.status, 1, one.out);

@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { findRoot } from "../core/paths.js";
 import { EXIT_PERSON_REQUIRED, requirePerson } from "../core/personGate.js";
-import { isGitRepo } from "../extractors/git.js";
+import { gitCommonDir, isGitRepo } from "../extractors/git.js";
 import { WorktreeStays, forgetSaved, grouped, installFolders, planRemoval, removeWorktree, restoreSaved, savedRecords, type RemovalPlan, type SavedRecord } from "../integrations/worktreeRemoval.js";
 import { fail } from "./commandShared.js";
 
@@ -15,6 +15,8 @@ async function person(action: string, id: string): Promise<boolean> {
   process.exitCode = EXIT_PERSON_REQUIRED;
   return false;
 }
+/** A bare repository counts too: its worktrees are removed from there. */
+const inGit = (root: string): boolean => isGitRepo(root) || !!gitCommonDir(root);
 const list = (title: string, lines: readonly string[]): void => { if (lines.length) { console.log(`\n${title}`); for (const l of lines) console.log(`  ${l}`); } };
 
 function preview(plan: RemovalPlan): void {
@@ -27,7 +29,7 @@ function preview(plan: RemovalPlan): void {
 
 export async function removeWorktreeCommand(path: string, opts: { dryRun?: boolean }): Promise<void> {
   const root = findRoot();
-  if (!isGitRepo(root)) return fail("`hunch worktree remove` needs a git repo");
+  if (!inGit(root)) return fail("`hunch worktree remove` needs a git repo");
   try {
     const plan = planRemoval(root, resolve(path));
     preview(plan);
@@ -55,7 +57,7 @@ const line = (r: SavedRecord): string => `${r.id}  ${r.path}${r.state === "new" 
 
 export async function worktreeRecordsCommand(opts: { show?: string; restore?: string[]; forget?: string[] }): Promise<void> {
   const root = findRoot();
-  if (!isGitRepo(root)) return fail("`hunch worktree records` needs a git repo");
+  if (!inGit(root)) return fail("`hunch worktree records` needs a git repo");
   if ([opts.show, opts.restore, opts.forget].filter(Boolean).length > 1) return fail("--show, --restore and --forget go one at a time");
   try {
     const { records, unreadable } = savedRecords(root);

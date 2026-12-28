@@ -863,7 +863,7 @@ export function registerReviewCommands(program: Command): void {
           if (!opts.apply && wrong.length) saveQueue(withoutDropped(checked.flatMap((c) => c.now ?? []), dropped));
         }
         if (!opts.quiet && !opts.apply) for (const x of doubts.filter((d) => !opts.only || d.id === opts.only)) {
-          console.log(`Not sure about ${x.id} (${x.from}): ${x.fits.length ? `${x.fits.length} commits carry its change (${x.fits.join(", ")})` : "no commit here carries most of its change"}, so none was picked.`);
+          console.log(`Not sure about ${x.id} (${x.from}): ${!x.fits ? "git could not compare the commits here" : x.fits.length ? `${x.fits.length} commits carry its change (${x.fits.join(", ")})` : "no commit here carries most of its change"}, so none was picked.`);
         }
 
         if (opts.drop) {

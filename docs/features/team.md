@@ -79,7 +79,7 @@ Git refuses to remove a worktree that holds a record nobody committed, and `git 
 - It shows what goes before anything does. `--dry-run` only shows it.
 - Ignored files of yours, such as `.env`, `dist` or `data`, are not saved. It lists them and needs a person's yes. `node_modules` needs none, because an install brings it back.
 - If Hunch changed committed files there, such as its block in `CLAUDE.md`, it saves the changed version and also needs a yes.
-- It refuses while you have work of your own there: changes that are not committed, new files, a line you wrote in `CLAUDE.md`, a locked worktree, a commit no branch has, or a link to a folder outside it.
+- It refuses while you have work of your own there: changes that are not committed, new files, a line you wrote in `CLAUDE.md`, a locked worktree, a commit no branch has, a link to a folder outside it, or another repository or worktree inside it, also in an ignored folder.
 - If anything changes while it runs, or a program has a file open there on Windows, the worktree stays.
 - While it runs, the folder is called `../shop-fix.hunch-removing`. If it was cut short, run the same command again.
 

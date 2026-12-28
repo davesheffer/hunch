@@ -43,6 +43,8 @@ function repo(t: { after: (f: () => void) => void }) {
   return { base, root, wt, aside, git, put, text, remove, saved, listed };
 }
 
+const OLD = ".hunch/decisions/dec_old.json", NEW = ".hunch/decisions/dec_n.json", TASK = ".hunch/tasks/t.json";
+
 // ---- what is saved ----
 test("every kind of record is saved, known or not and ignored or not, and what Hunch builds again is not", (t) => {
   const r = repo(t);
@@ -148,13 +150,34 @@ test("a private memory inside the worktree, and a link out of it, stay", (t) => 
   assert.match(r.remove()!, /a memory of its own/);
 });
 
-test("a Git repository somebody has in node_modules is told as a file of theirs, not as something to install", (t) => {
+for (const at of ["dist/other", "node_modules/mine", "node_modules/a/deep/mine"]) for (const kind of ["repository", "worktree"] as const) {
+  test(`another Git ${kind} in the ignored ${at} keeps the worktree, with what is in it`, (t) => {
+    const r = repo(t), dir = join(r.wt, at);
+    writeFileSync(join(r.root, ".git", "info", "exclude"), "dist/\n");
+    mkdirSync(dirname(dir), { recursive: true });
+    if (kind === "repository") { mkdirSync(dir); r.git(dir, "init", "-q"); } else r.git(r.root, "worktree", "add", "-q", dir, "-b", "inner");
+    r.put(NEW, "inner\n", dir);
+    assert.match(r.remove()!, /a Git repository of its own/);
+    assert.equal(r.text(NEW, dir), "inner\n");
+  });
+}
+
+test("a record taken out of git's index and ignored is one record, and the worktree can go", (t) => {
   const r = repo(t);
-  r.put("node_modules/a/index.js", "x");
-  r.put("node_modules/mine/work.js", "x");
-  r.git(join(r.wt, "node_modules/mine"), "init", "-q");
-  const plan = planRemoval(r.root, r.wt);
-  assert.deepEqual([plan.installed, plan.ignored], [["node_modules/a/index.js"], ["node_modules/mine/"]]);
+  r.git(r.wt, "rm", "-q", "--cached", OLD);
+  writeFileSync(join(r.root, ".git", "info", "exclude"), ".hunch/decisions/\n");
+  r.put(OLD, "v2\n");
+  assert.equal(r.remove(), null);
+  assert.deepEqual(r.saved(OLD), ["v2\n"]);
+});
+
+test("git refuses over a new file even where the person's git doesn't show untracked ones", (t) => {
+  const r = repo(t);
+  r.git(r.root, "config", "status.showUntrackedFiles", "no");
+  // A program that already works in the folder writes after the last look.
+  const why = r.remove("before-git", (dir) => r.put("late.txt", "late\n", dir));
+  assert.match(why!, /git did not remove it/);
+  assert.equal(r.text("late.txt"), "late\n");
 });
 
 /** Make a file one nobody can read, and give back how to undo it; null where that can't be done. */
@@ -190,7 +213,6 @@ test("a folder in the place of a record keeps the worktree", (t) => {
 });
 
 // ---- what changes while it runs ----
-const OLD = ".hunch/decisions/dec_old.json", NEW = ".hunch/decisions/dec_n.json", TASK = ".hunch/tasks/t.json";
 for (const at of ["copied", "moved", "cleared"] as const) {
   test(`a changed record that is written again at "${at}" keeps its newest version`, (t) => {
     const r = repo(t);
@@ -299,4 +321,8 @@ test("in a bare repository with worktrees, a record comes back in another worktr
   assert.equal(existsSync(one), false);
   assert.equal(restoreSaved(two, savedRecords(two).records[0]!), "written");
   assert.equal(r.text(NEW, two), "n\n");
+  r.put(TASK, "t\n", two);
+  removeWorktree(planRemoval(bare, two)); // and from the bare repository itself
+  assert.equal(existsSync(two), false);
+  assert.deepEqual(savedRecords(bare).records.map((x) => x.path).sort(), [NEW, NEW, TASK]);
 });

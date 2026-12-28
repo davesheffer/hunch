@@ -57,7 +57,7 @@ export interface RemovalPlan {
 export class WorktreeStays extends Error {}
 
 const git = (cwd: string, ...args: string[]): Buffer =>
-  execFileSync("git", ["--literal-pathspecs", "-c", "core.quotePath=false", ...args], { cwd, env: foreignRepoEnv(process.env), stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1024 * 1024 * 1024, windowsHide: true });
+  execFileSync("git", ["--literal-pathspecs", "-c", "core.quotePath=false", "-c", "status.showUntrackedFiles=normal", ...args], { cwd, env: foreignRepoEnv(process.env), stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1024 * 1024 * 1024, windowsHide: true });
 const nul = (out: Buffer): string[] => out.toString("utf8").split("\0").filter(Boolean);
 const samePath = (a: string, b: string): boolean => {
   const real = (p: string): string => { let r = resolve(p); try { r = realpathSync.native(p); } catch { /* as given */ } return process.platform === "win32" ? r.toLowerCase() : r; };
@@ -118,21 +118,24 @@ function linkedWorktree(root: string, path: string): Entry & { home: string } {
 }
 const registered = (root: string, worktree: string): boolean => { try { return worktrees(root).some((w) => samePath(w.path, worktree)); } catch { return true; } };
 
-/** Links to folders outside the worktree: on Windows git deletes what is behind them. */
-function linksOut(worktree: string, home: string): string[] {
+/** What git would delete with the worktree and no list of files shows: links to folders outside it (on
+ *  Windows git deletes what is behind them), and other repositories and worktrees inside it. */
+function hidden(worktree: string, home: string): { links: string[]; repositories: string[] } {
+  const repositories: string[] = [];
   // One that points at the worktree by the name it had is not a way out.
   const out = outwardLinks(worktree).filter((l) => !within(l.target, home)).map((l) => l.path), top = realpathSync.native(worktree);
   const walk = (dir: string): void => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const path = join(dir, entry.name);
-      if (entry.isDirectory()) walk(path);
+      if (dir !== worktree && entry.name === ".git") repositories.push(relative(worktree, dir).split(sep).join("/"));
+      else if (entry.isDirectory()) { if (path !== join(worktree, ".git")) walk(path); }
       else if (entry.isSymbolicLink() && dir !== worktree) {
         try { if (statSync(path).isDirectory() && !within(realpathSync.native(path), top)) out.push(path); } catch { /* it points at nothing */ }
       }
     }
   };
   walk(worktree);
-  return out;
+  return { links: out, repositories };
 }
 
 /** What removing the worktree would take away, and why it must not go. Only reads. */
@@ -193,19 +196,21 @@ function look(root: string, path: string): RemovalPlan {
   if (others.length) refusals.push(`${others.length} file(s) were never committed: ${some(others)}`);
   const loose = (file: string, isIgnored: boolean): void => {
     const rel = inHunch(file)!;
-    if (file.endsWith("/")) refusals.push(`${file} is a Git repository of its own`);
-    else if (!rebuilt(rel, rel === "edges/index.json" ? read(file) ?? null : null)) add(file, "new", isIgnored);
+    if (file.endsWith("/") || records.some((r) => r.path === file)) return; // a repository: see `hidden`; or told as a change
+    if (!rebuilt(rel, rel === "edges/index.json" ? read(file) ?? null : null)) add(file, "new", isIgnored);
     else if (!isIgnored) derived.push(file);
   };
   for (const file of untracked) if (inHunch(file) !== null) loose(file, false); else if (isCache(file)) derived.push(file);
   for (const file of nul(git(worktree, "ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--"))) {
     if (file.split("/").includes(".hunch-private")) { if (!refusals.some((r) => r.includes(".hunch-private"))) refusals.push(`it holds a memory of its own, ${file.slice(0, file.indexOf(".hunch-private") + 14)}. Move that folder out first`); }
     else if (inHunch(file) !== null) loose(file, true);
-    // A Git repository of its own in there (git names it as a folder) may hold somebody's work.
-    else if (inNodeModules(file) && !file.endsWith("/")) installed.push(file);
+    else if (file.endsWith("/")) continue; // a repository: see `hidden`
+    else if (inNodeModules(file)) installed.push(file);
     else if (!isCache(file)) ignored.push(file);
   }
-  for (const link of linksOut(worktree, home)) refusals.push(`${relative(worktree, link)} is a link to a folder outside it, and git can delete what is behind it. Remove the link first: ${unlinkHint(link)}`);
+  const { links, repositories } = hidden(worktree, home);
+  for (const dir of repositories) if (!dir.split("/").includes(".hunch-private")) refusals.push(`${dir} is a Git repository of its own, or another worktree. Move it out or remove it first`);
+  for (const link of links) refusals.push(`${relative(worktree, link)} is a link to a folder outside it, and git can delete what is behind it. Remove the link first: ${unlinkHint(link)}`);
   records.sort((a, b) => (a.path < b.path ? -1 : 1));
   return { root, worktree, home, branch, at, refusals, records, derived, ignored: ignored.sort(), installed: installed.sort() };
 }
@@ -239,9 +244,9 @@ const digest = (data: Buffer): string => createHash("sha256").update(data).diges
 /** In Git's common folder, and not in `hunch/` there: that folder goes when Hunch is uninstalled. */
 export const WORKTREE_RECORDS = "hunch-worktree-records";
 const savedDir = (root: string): string => {
-  const dirs = gitDirs(root);
-  if (!dirs) throw new WorktreeStays("this is not a Git repository");
-  return join(dirs.common, WORKTREE_RECORDS);
+  // A bare repository has no `.git` to go by, so git is asked there.
+  const common = gitDirs(root)?.common ?? resolve(root, git(root, "rev-parse", "--git-common-dir").toString("utf8").trim());
+  return join(common, WORKTREE_RECORDS);
 };
 const idOf = (r: Pick<SavedRecord, "path" | "state" | "branch" | "at" | "data">): string => createHash("sha256").update(JSON.stringify([r.path, r.state, r.branch, r.at, digest(r.data)])).digest("hex").slice(0, 16);
 

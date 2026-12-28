@@ -1,5 +1,6 @@
 // Changing records and rules by hand, and what a project has switched on: edit, rule, new, switches, status.
 import type { Command } from "commander";
+import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { leftOutNote, recordWithoutSecrets } from "../core/redaction.js";
 import { basename, resolve } from "node:path";
@@ -10,11 +11,11 @@ import { docEchoNote } from "../integrations/docEcho.js";
 import { HunchStore } from "../store/hunchStore.js";
 import { readSynthesisPreference, resolveSynthesisProvider, SYNTH_PREFERENCES, writeSynthesisPreference, normalizeProviderName, type SynthPreference } from "../synthesis/provider.js";
 import { endpointLeftOut } from "../synthesis/openaiCompatEndpoint.js";
-import { isGitRepo, lastChangeDate } from "../extractors/git.js";
+import { foreignRepoEnv, isGitRepo, lastChangeDate } from "../extractors/git.js";
 import { rulesWithoutFiles } from "../extractors/moves.js";
 import { withHumanSignature } from "../core/countersign.js";
 import { machineMade } from "../core/statedReason.js";
-import { adoptedNote, backToDraft, knownAdopted, mayGoBackToDraft, replacers } from "../core/adoptedDrafts.js";
+import { adoptedNote, backToDraft, knownAdopted, changedInHistory, mayGoBackToDraft, replacers } from "../core/adoptedDrafts.js";
 import { effectiveForbids } from "../core/constraintmatch.js";
 import { personTokenVerified } from "../core/personGate.js";
 import { replacedRules, appendRuleLog, challengeRule, clearChallenge, currentRunContext, replaceRule, ruleDetail, ruleView } from "../core/lifecycle.js";
@@ -53,10 +54,14 @@ import {
   unpushedLine, heldByAll, decisionMemoryHome, putDecisionInHome, signsNew, gatePerson, fail,
 } from "./commandShared.js";
 
-/** The record with the person's `--reason` on it. The commit body carries it too, but a repository
+/** The subjects of Hunch's own commits in the repository `dir` is in. An error is not "none". */
+const ownSubjects = (dir: string): string => isGitRepo(dir)
+  ? execFileSync("git", ["log", "--all", "--format=%s", "--grep=^hunch: "], { cwd: dir, env: foreignRepoEnv(process.env), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 256 * 1024 * 1024, windowsHide: true }) : "";
+
+/** The record with the person's `--reason` on it, and for a draft always that it was changed on purpose. The commit body carries it too, but a repository
  *  whose memory rides the person's own commits, or that never commits it, has no such body. */
-const withReason = <T extends { provenance: { evidence: string[] } }>(record: T, did: string, reason: string | undefined): T =>
-  reason?.trim() ? { ...record, provenance: { ...record.provenance, evidence: [...record.provenance.evidence, `${did} ${new Date().toISOString()}: ${reason.replace(/\s+/g, " ").trim()}`] } } : record;
+const withNote = <T extends { provenance: { evidence: string[] } }>(record: T, did: string, reason: string | undefined): T =>
+  reason?.trim() || did !== "removed" && "decision" in record && machineMade(record as unknown as Decision) ? { ...record, provenance: { ...record.provenance, evidence: [...record.provenance.evidence, `${did} ${new Date().toISOString()}: ${(reason ?? "").replace(/\s+/g, " ").trim()}`.replace(/: $/, "")] } } : record;
 
 const notCommitted = (home: MemoryHome): string => `saved, but not committed: git was busy, or other staged work or a stray file blocked the auto-commit. Check git status${home === "private" ? " in the memory overlay repo" : ""}, then commit it yourself. A later memory change tries again.`;
 
@@ -110,7 +115,7 @@ async function runMemoryMove(
     if (verb === "edit" && byPerson && wasSigned && !isHumanConfirmed(result.record.provenance.source)) {
       result.record = resign(target.kind, existing, result.record);
     }
-    const after = store.putWhereItLives(target.collection, withReason(result.record, { edit: "edited", link: "relinked", remove: "removed", restore: "restored" }[verb], opts.reason) as never) as MemoryRecord;
+    const after = store.putWhereItLives(target.collection, withNote(result.record, { edit: "edited", link: "relinked", remove: "removed", restore: "restored" }[verb], opts.reason) as never) as MemoryRecord;
     // What a removed rule was going to replace stands as before.
     if (verb === "remove" && target.collection === "constraints") for (const old of replacedRules(store, id)) store.putWhereItLives("constraints", { ...old, challenge: null });
     store.reindex();
@@ -182,12 +187,14 @@ function parseStatsSince(value: string): { ms: number; label: string } {
 /** `hunch adopt-drafts --undo`: accepted decisions that only a capture wrote wait for a person again. */
 async function undoAdoption(store: HunchStore, root: string, opts: { dryRun?: boolean; private?: boolean; only?: string[]; keep?: string[] }): Promise<void> {
   const all = opts.private ? store.allRecs("decisions") : store.json.loadAll("decisions");
+  const byHand = changedInHistory([hunchPaths(root).root, opts.private ? store.privateDir : ""].filter(Boolean).map((dir) => ownSubjects(dir!)).join("\n"));
+  const mayGo = (d: Decision): boolean => mayGoBackToDraft(d, replaces, byHand);
   const replaces = replacers(all), byId = new Map(all.map((d) => [d.id, d]));
   const unknown = [...opts.only ?? [], ...opts.keep ?? []].filter((id) => !byId.has(id));
   if (unknown.length) return fail(`no such decision here: ${unknown.join(", ")}. Nothing was changed.`);
-  const refused = (opts.only ?? []).filter((id) => byId.get(id)!.status !== "proposed" && !mayGoBackToDraft(byId.get(id)!, replaces));
+  const refused = (opts.only ?? []).filter((id) => byId.get(id)!.status !== "proposed" && !mayGo(byId.get(id)!));
   if (refused.length) return fail(`${refused.join(", ")}: a person confirmed it, somebody recorded or changed it on purpose, or it is no longer in force. Nothing was changed.`);
-  const back = all.filter((d) => mayGoBackToDraft(d, replaces) && !heldByAll(store, "decisions", d.id) && !opts.keep?.includes(d.id) && (!opts.only || opts.only.includes(d.id)));
+  const back = all.filter((d) => mayGo(d) && !heldByAll(store, "decisions", d.id) && !opts.keep?.includes(d.id) && (!opts.only || opts.only.includes(d.id)));
   if (!back.length) { console.log("✓ Nothing to take back: no accepted decision here was written by a capture alone."); return; }
   const known = back.filter(knownAdopted), other = back.filter((d) => !knownAdopted(d));
   console.log(`${opts.dryRun ? "Would make" : "This makes"} ${back.length} accepted decision(s) drafts again. A person confirmed none of them:`);
@@ -195,6 +202,7 @@ async function undoAdoption(store: HunchStore, root: string, opts: { dryRun?: bo
   list("Accepted by `hunch adopt-drafts`:", known);
   list("Accepted before Hunch 2.5 noted how, by `hunch adopt-drafts` or when they were captured. Hunch can't tell which:", other);
   console.log("\nTo leave some accepted: --keep <ids...>. A decision you confirmed or recorded yourself is never in this list.");
+  if (other.length) console.log("One you changed by hand before 2.5 is left out only where Hunch made a commit for that change, so look through the list.");
   if (opts.dryRun) { console.log(dim("Dry run — nothing changed.")); return; }
   if (!await gatePerson(`make these ${back.length} accepted decision(s) drafts again`, `undo-${back.length}`, back.map((d) => d.id))) return;
   const now = new Date().toISOString(), homes = new Set<MemoryHome>();

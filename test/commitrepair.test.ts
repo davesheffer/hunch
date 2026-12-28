@@ -56,7 +56,7 @@ test("planCommitRepair: several commits that fit, none, or no answer from git: i
   const orphaned = [D({ id: "dec_1", commit: "sha_old", related_files: ["src/a.ts"] })];
   const candidates: CommitCandidate[] = [{ sha: "s1", files: ["src/a.ts"] }, { sha: "s2", files: ["src/a.ts", "b.ts"] }];
   for (const fits of [["s1", "s2"], [], null]) {
-    assert.deepEqual(planCommitRepair(orphaned, candidates, none, never, () => fits), { rewrites: [], records: [], unsure: [{ id: "dec_1", from: "sha_old", fits: fits ?? [] }] });
+    assert.deepEqual(planCommitRepair(orphaned, candidates, none, never, () => fits), { rewrites: [], records: [], unsure: [{ id: "dec_1", from: "sha_old", fits }] });
   }
   // One commit with the right file names proves nothing by itself.
   assert.deepEqual(planCommitRepair(orphaned, candidates.slice(0, 1), none, never, () => []).rewrites, []);

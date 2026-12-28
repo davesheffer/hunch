@@ -53,7 +53,8 @@ export interface CommitRepairPlan {
 export interface CommitDoubt {
   id: string;
   from: string;
-  fits: string[];
+  /** The commits that carry its change; null when git could not compare them. */
+  fits: string[] | null;
 }
 
 /** Evidence prefix for the `git patch-id --stable` recorded when the decision was captured. */
@@ -127,7 +128,8 @@ export function planCommitRepair(
     const scope = (d.related_files ?? []).filter(isExactScope);
     if (scope.length === 0) continue;
     if (!candidates.some((c) => scope.every((f) => c.files.includes(f)))) continue;
-    const fits = carrying(d.commit!) ?? [];
+    const fits = carrying(d.commit!);
+    if (!fits) { unsure.push({ id: d.id, from: d.commit!, fits: null }); continue; }
     if (fits.length === 1) rewrites.push({ id: d.id, from: d.commit!, to: fits[0]! });
     else unsure.push({ id: d.id, from: d.commit!, fits: [...fits] });
   }
