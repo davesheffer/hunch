@@ -1,6 +1,6 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
@@ -107,7 +107,7 @@ test("plugin directory: a project's own hooks start from it in a fresh clone, wi
   writeFileSync(join(project, ".hunch", "config.json"), "{}\n"); writeFileSync(join(project, ".hunch", "manifest.json"), "{}\n");
   writeFileSync(join(project, ".claude", "settings.json"), JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: "command", command: claudeHookLauncherCommand(version) }] }] } }));
   writeHookLauncher(project, version);
-  const env: NodeJS.ProcessEnv = { ...process.env, HOME: base, USERPROFILE: base, CLAUDE_CONFIG_DIR: join(base, "claude"), CLAUDE_PROJECT_DIR: project, HUNCH_HOOK_NPX_CLI: npx, npm_config_cache: join(base, "npm"), npm_config_prefix: join(base, "prefix"), APPDATA: base, LOCALAPPDATA: base, XDG_CACHE_HOME: join(base, "cache"), XDG_CONFIG_HOME: join(base, "config"), HUNCH_SYNTH_PROVIDER: "deterministic", HUNCH_BY_PLUGIN: "", CI: "" };
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: base, USERPROFILE: base, CLAUDE_CONFIG_DIR: join(base, "claude"), CLAUDE_PROJECT_DIR: project, HUNCH_HOOK_NPX_CLI: npx, HUNCH_HOOK_DAEMON: "0", npm_config_cache: join(base, "npm"), npm_config_prefix: join(base, "prefix"), APPDATA: base, LOCALAPPDATA: base, XDG_CACHE_HOME: join(base, "cache"), XDG_CONFIG_HOME: join(base, "config"), HUNCH_SYNTH_PROVIDER: "deterministic", HUNCH_BY_PLUGIN: "", CI: "" };
   const git = (...a: string[]) => spawnSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.test", ...a], { cwd: project, env, encoding: "utf8" });
   git("init", "-q", "-b", "main"); git("add", "-A"); git("commit", "-qm", "a");
   const start = () => spawnSync(process.execPath, [join(project, ".claude", "hunch-hook-launch.cjs"), "hook"], { cwd: project, env, encoding: "utf8", input: JSON.stringify({ session_id: "s", cwd: project, hook_event_name: "SessionStart", source: "startup" }) });
@@ -118,4 +118,39 @@ test("plugin directory: a project's own hooks start from it in a fresh clone, wi
   assert.doesNotMatch(hook, /synced/);
   assert.equal(JSON.parse(readFileSync(join(project, ".git", "hunch", "git-hooks.json"), "utf8")).version, undefined, "an installed Hunch looks once more");
   assert.doesNotMatch(start().stdout, /Git hooks/, "said once");
+});
+
+test("plugin directory: its tool server saves a rule and leaves the project's Git hooks to the project's own Hunch", { timeout: 60_000 }, async (t) => {
+  const base = mkdtempSync(join(tmpdir(), "hunch-plugin-save-")); tidyUp(t, base);
+  const project = join(base, "project");
+  mkdirSync(join(project, ".hunch"), { recursive: true }); mkdirSync(join(project, ".cursor"));
+  writeFileSync(join(project, ".hunch", "config.json"), '{"auto_commit":"next-commit"}\n'); writeFileSync(join(project, ".hunch", "manifest.json"), "{}\n"); writeFileSync(join(project, "a.js"), "export const a = 1;\n");
+  // Hooks of its own, which is what lets the project's Hunch add Git hooks to a clone.
+  writeFileSync(join(project, ".cursor", "hooks.json"), JSON.stringify({ version: 1, hooks: { sessionStart: [{ command: "npx -y --package=hunch-exact@npm:@davesheffer/hunch@2.4.0 hunch hook --provider cursor" }] } }));
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: base, USERPROFILE: base, CLAUDE_CONFIG_DIR: join(base, "claude"), CLAUDE_PROJECT_DIR: project, APPDATA: base, LOCALAPPDATA: base, XDG_CACHE_HOME: join(base, "cache"), XDG_CONFIG_HOME: join(base, "config"), HUNCH_SYNTH_PROVIDER: "deterministic" };
+  for (const k of ["CI", "HUNCH_BY_PLUGIN", "HUNCH_PRIVATE_DIR"]) delete env[k];
+  const git = (...a: string[]) => spawnSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.test", ...a], { cwd: project, env, encoding: "utf8" });
+  git("init", "-q", "-b", "main"); git("add", "-A"); assert.equal(git("commit", "-qm", "a").status, 0);
+
+  const server = spawn(process.execPath, [join(out, "gate.cjs"), "mcp"], { cwd: project, env });
+  const closed = new Promise<void>((ok) => server.once("close", () => ok()));
+  let said = "", errors = ""; server.stderr.on("data", (d) => { errors += d; }); server.stdin.on("error", () => {});
+  const send = (o: object) => server.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...o })}\n`);
+  const saved = new Promise<string>((ok, no) => {
+    server.once("close", () => no(new Error(`closed early: ${said}${errors}`)));
+    server.stdout.on("data", (d) => {
+      const before = said.split("\n").length; said += d;
+      for (const line of said.split("\n").slice(before - 1, -1)) {
+        const m = JSON.parse(line);
+        if (m.id === 1) { send({ method: "notifications/initialized" }); send({ id: 2, method: "tools/call", params: { name: "hunch_record_correction", arguments: { rule: "Never call eval in a.js", scope_hint_file: "a.js" } } }); }
+        if (m.id === 2) ok(line);
+      }
+    });
+  });
+  send({ id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } } });
+  let answer: string;
+  try { answer = await saved; } finally { server.stdin.end(); server.kill(); await closed; }
+  assert.ok(!JSON.parse(answer).result?.isError, answer);
+  assert.ok(readdirSync(join(project, ".hunch", "constraints")).length > 0, `the rule is saved: ${answer}`);
+  assert.deepEqual(readdirSync(join(project, ".git", "hooks")).filter((f) => !f.endsWith(".sample")), [], answer);
 });

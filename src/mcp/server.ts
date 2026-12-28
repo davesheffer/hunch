@@ -99,7 +99,7 @@ import { sourceGraphSnapshot } from "../constitution/evaluator.js";
 import { KEEP_OUT, overlayNote, showsOverlayMemory } from "../integrations/keepOut.js";
 import { renderMarkdown, reportIsClean, renderImpact, verdict } from "../core/checkreport.js";
 import { nowData, wikiStatus, publicHome, readWikiManifestAt } from "../wiki/wiki.js";
-import { HUNCH_VERSION } from "../core/version.js";
+import { carriedByPlugin, HUNCH_VERSION } from "../core/version.js";
 import { assertCompleteRepoScan, scanRepo } from "../extractors/indexer.js";
 import type { Constraint, Decision, Finding, Symbol } from "../core/types.js";
 import { unmergedTag } from "../extractors/landing.js";
@@ -240,8 +240,9 @@ const overlayLabel = (store: HunchStore): string => store.unified
 const flushNote = (flush: "pushed" | "committed" | "held" | null, home: "public" | "private", store: HunchStore, root: string): string => {
   const { mode, privateDir } = store;
   // A fresh clone has no Git hooks, and this may be the first anybody hears of it: a host without
-  // session hooks, or one whose hooks are not trusted yet.
-  const added = flush === "held" ? cloneHooksLine(root, () => store) : "";
+  // session hooks, or one whose hooks are not trusted yet. The plugin's server adds none: it
+  // serves every project, and which Hunch runs in this one is the project's choice.
+  const added = flush === "held" && !carriedByPlugin() ? cloneHooksLine(root, () => store) : "";
   return flush === "held" ? ` (${heldNotice(hunchPaths(root).hunch)})${added ? ` ${added}` : ""}`
   : flush === "pushed" ? ` (committed + pushed to the ${mode === "shared" ? "shared team store" : "private repo"})`
     : flush === "committed"
