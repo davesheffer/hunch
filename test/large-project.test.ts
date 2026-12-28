@@ -125,6 +125,40 @@ test("init leaves out a language it cannot read and finishes; a stored graph of 
   assert.deepEqual(store.json.loadAll("symbols").map((s) => s.name), ["a"]);
 });
 
+test("a language of one file that is broken for now does not stop the graph of the rest (#759)", (t) => {
+  const root = project(t, { "src/a.ts": "export function a() { return 1; }\n", "tool/setup.py": "def go():\n    return 1\n" }, true);
+  const store = open(t, root);
+  indexRepo(store, root, { churn: false });
+  const names = () => store.json.loadAll("symbols").map((s) => s.name).sort();
+  assert.deepEqual(names(), ["a", "go"]);
+  const part = store.json.loadAll("components").find((c) => c.paths.some((p) => p.startsWith("tool")))!;
+  store.json.put("components", { ...part, responsibility: "Written by a person." });
+  writeFileSync(join(root, "tool/setup.py"), "def go(:\n");
+  writeFileSync(join(root, "src/a.ts"), "export function b() { return 1; }\n");
+  const result = indexRepo(store, root, { churn: false });
+  assert.deepEqual(names(), ["b"]);
+  assert.deepEqual(result.coverage.filter((c) => c.eligible && !c.parsed).map((c) => c.language), ["python"]);
+  assert.equal(store.json.get("components", part.id)?.responsibility, "Written by a person.", "the part is still there");
+  writeFileSync(join(root, "tool/setup.py"), "def go():\n    return 1\n");
+  indexRepo(store, root, { churn: false });
+  assert.deepEqual(names(), ["b", "go"]);
+});
+
+test("a grammar that reads nothing never replaces a good graph, however few files there are (#759)", (t) => {
+  const root = project(t, { "src/a.ts": "export function a() { return 1; }\n", "tool/go.py": "def go():\n    return 1\n" }, true);
+  const store = open(t, root);
+  indexRepo(store, root, { churn: false });
+  const proto = loadNativeTreeSitter().Parser.prototype as { parse: (...args: unknown[]) => unknown };
+  const real = proto.parse;
+  const broken = t.mock.method(proto, "parse", function (this: unknown, source: unknown, ...rest: unknown[]) { return real.call(this, String(source).includes("export") ? "function ( { {{" : source, ...rest); });
+  writeFileSync(join(root, "src/a.ts"), "export function a() { return 2; }\n");
+  assert.throws(() => indexRepo(store, root, { churn: false }), /index refused — typescript/);
+  assert.deepEqual(store.json.loadAll("symbols").map((s) => s.name).sort(), ["a", "go"]);
+  broken.mock.restore();
+  indexRepo(store, root, { churn: false });
+  assert.deepEqual(store.json.loadAll("symbols").map((s) => s.name).sort(), ["a", "go"]);
+});
+
 test("a graph that cannot be stored is not attempted again at each commit, and nobody reads it as empty", (t) => {
   const root = project(t, { "src/a.ts": "export function a() { return 1; }\n", ".hunch/config.json": '{"index":"local"}' }, true);
   const store = open(t, root);

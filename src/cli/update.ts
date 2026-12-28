@@ -5,8 +5,9 @@ import { dirname, join, resolve, sep } from "node:path";
 import type { Command } from "commander";
 import { withoutBom } from "../core/jsonc.js";
 import { findRoot } from "../core/paths.js";
+import { isNewerVersion } from "../core/newerVersion.js";
 import { HUNCH_PACKAGE_NAME } from "../core/version.js";
-import { inspectIntegrations } from "../integrations/health.js";
+import { inspectIntegrations, newerHere } from "../integrations/health.js";
 
 type Run = (args: string[], capture?: boolean) => string;
 export interface UpdateOptions { global?: boolean; dryRun?: boolean }
@@ -121,6 +122,10 @@ export function updateHunch(root: string, opts: UpdateOptions = {}, run: Run = (
   }
   const version: unknown = JSON.parse(latest);
   if (typeof version !== "string" || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(version)) throw new Error("npm returned an invalid Hunch version");
+  // npm can be behind: a release that was taken back, or a registry of your own that lags.
+  const own = declared[0] ? /^[~^]?(\d+\.\d+\.\d+\S*)$/.exec(String(manifest[declared[0]][HUNCH_PACKAGE_NAME]))?.[1] : undefined;
+  const ahead = own && isNewerVersion(own, version) ? own : newerHere(root, version);
+  if (ahead) throw new Error(`This project uses Hunch ${ahead}, newer than ${version}, the latest that npm offers here. Nothing was changed.`);
   const spec = `${HUNCH_PACKAGE_NAME}@${version}`;
   const commands: string[][] = [];
   if (declared.length) {

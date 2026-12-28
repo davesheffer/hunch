@@ -98,16 +98,16 @@ jobs:
   # the shards ran exactly the full test/*.test.ts set on this commit, all
   # green, and that the delegated gate passed everything else. A tagged release
   # can never delegate (release.yml runs the complete gate in one process).
-  # Node 22 runs the complete gate on push to main; a PR gets typecheck, the
-  # compiled CLI, and the runtime-sensitive tests on Node 22. Both required
+  # Node 22 runs the complete gate on push to main, its test stage on four shards
+  # as well: in one process it outgrew the job's 30 minutes. A PR gets typecheck,
+  # the compiled CLI, and the runtime-sensitive tests on Node 22. Both required
   # checks are one-element matrix jobs so a skip never reports success (above).
   ci-node22:
     name: ci (${{ matrix.node }})
-    needs: classify
+    needs: [classify, test-shards-node22]
     # A failed classify still runs the leg, in full: never a skipped required check.
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    # The release gate alone runs the full suite in 17-20 min; 20 cancelled main (f93798da).
     timeout-minutes: 30
     strategy:
       matrix:
@@ -115,6 +115,13 @@ jobs:
     env:
       MEMORY_ONLY: ${{ needs.classify.outputs.memory_only == 'true' }}
     steps:
+      # The shards run on a push only; there, anything but green stops the leg here.
+      - name: Node 22 test shards finished green
+        if: github.event_name != 'pull_request'
+        env:
+          SHARDS_RESULT: ${{ needs.test-shards-node22.result }}
+        run: test "$SHARDS_RESULT" = success
+
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
           # The Matrix release verifier resolves and rebuilds the pinned
@@ -200,7 +207,21 @@ jobs:
         if: github.event_name != 'pull_request' && env.MEMORY_ONLY != 'true'
         env:
           HUNCH_TEST_COMPILED_CLI: "1"
-        run: npm run gate:release -- --output release-gate.json
+        run: npm run gate:release -- --delegate-test --output release-gate.json
+
+      - name: Download the Node 22 shard manifests
+        if: github.event_name != 'pull_request' && env.MEMORY_ONLY != 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: "test-shard-node-22-*-${{ github.sha }}"
+          path: ${{ runner.temp }}/evidence
+
+      - name: Shards cover the suite exactly; the delegated gate passed the rest
+        if: github.event_name != 'pull_request' && env.MEMORY_ONLY != 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/evidence/gate"
+          cp release-gate.json "$RUNNER_TEMP/evidence/gate/"
+          node tooling/test-shard.mjs verify-node22 --dir "$RUNNER_TEMP/evidence" --commit "$GITHUB_SHA" --total 4
 
       - name: Upload release-gate receipt
         if: ${{ always() && github.event_name != 'pull_request' && env.MEMORY_ONLY != 'true' }}
@@ -208,6 +229,50 @@ jobs:
         with:
           name: constitution-release-gate-node-22-${{ github.sha }}
           path: release-gate.json
+          if-no-files-found: error
+          overwrite: true
+
+  # The Node 22 leg's test stage, split as the Node 24 one below. A PR runs only
+  # the smoke tests on Node 22, so these run on a push to main.
+  test-shards-node22:
+    name: test (22, ${{ matrix.shard }}/4)
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install (locked)
+        run: npm ci
+
+      - name: Build compiled CLI for black-box tests
+        run: npm run build
+
+      - name: Release-gate test stage, shard ${{ matrix.shard }}/4
+        env:
+          HUNCH_TEST_COMPILED_CLI: "1"
+          HUNCH_TEST_SHARD: ${{ matrix.shard }}/4
+          HUNCH_TEST_SHARD_PROFILE: suite
+          HUNCH_TEST_SHARD_MANIFEST: test-shard-manifest.json
+        run: npm test
+
+      - name: Upload shard manifest
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: test-shard-node-22-${{ matrix.shard }}-${{ github.sha }}
+          path: test-shard-manifest.json
           if-no-files-found: error
           overwrite: true
 
@@ -474,7 +539,7 @@ jobs:
           HUNCH_TEST_SHARD: ${{ matrix.shard }}/3
           HUNCH_TEST_SHARD_MANIFEST: test-shard-manifest.json
           HUNCH_TEST_SHARD_PROFILE: platform
-        run: node tooling/run-tests.mjs --test-concurrency=1 test/parse.test.ts test/io.test.ts test/migrate.test.ts test/matrix-release-verification.test.ts test/team-matrix-e2e.test.ts test/vscode-workspace.test.ts test/development-preparation.test.ts test/fixture-environment.test.ts test/git-merge-range.test.ts test/workspace-ledger.test.ts test/workspace-prune.test.ts test/workspaces.test.ts test/hook-shared-worktree.test.ts test/init-shared-autocommit.test.ts test/task-verify-exit.test.ts test/update.test.ts test/test-selection.test.ts test/dependency-snapshot-isolation.test.ts test/procstart.test.ts test/spawn-command.test.ts test/bounded-spawn.test.ts test/task-selection.test.ts test/updatecheck.test.ts test/verification-launcher.test.ts test/claudeconfig.test.ts test/providers.test.ts test/registry.test.ts test/lock-parity.test.ts test/cli-adapter.test.ts test/provider-exec.test.ts test/memory-home-policy.test.ts test/strays.test.ts test/worktree-hazards.test.ts test/hook-daemon.test.ts test/embed.test.ts test/living-docs.test.ts test/caller-path.test.ts  test/hook-launcher.test.ts test/shellveto-hook.test.ts test/detached-node.test.ts test/cli-answers.test.ts
+        run: node tooling/run-tests.mjs --test-concurrency=1 test/parse.test.ts test/io.test.ts test/migrate.test.ts test/matrix-release-verification.test.ts test/team-matrix-e2e.test.ts test/vscode-workspace.test.ts test/development-preparation.test.ts test/fixture-environment.test.ts test/git-merge-range.test.ts test/workspace-ledger.test.ts test/workspace-prune.test.ts test/workspaces.test.ts test/hook-shared-worktree.test.ts test/init-shared-autocommit.test.ts test/task-verify-exit.test.ts test/update.test.ts test/test-selection.test.ts test/dependency-snapshot-isolation.test.ts test/procstart.test.ts test/spawn-command.test.ts test/bounded-spawn.test.ts test/task-selection.test.ts test/updatecheck.test.ts test/verification-launcher.test.ts test/claudeconfig.test.ts test/providers.test.ts test/registry.test.ts test/lock-parity.test.ts test/cli-adapter.test.ts test/provider-exec.test.ts test/memory-home-policy.test.ts test/strays.test.ts test/worktree-hazards.test.ts test/worktree-removal.test.ts test/hook-daemon.test.ts test/embed.test.ts test/living-docs.test.ts test/caller-path.test.ts  test/hook-launcher.test.ts test/shellveto-hook.test.ts test/detached-node.test.ts test/cli-answers.test.ts
 
       - name: Write platform Matrix safety receipt
         if: ${{ always() && env.MEMORY_ONLY != 'true' }}
@@ -482,7 +547,7 @@ jobs:
           MATRIX_SAFETY_OUTCOME: ${{ steps.matrix-safety.outcome }}
           MATRIX_RUNNER_OS: ${{ runner.os }}
           MATRIX_SHARD: ${{ matrix.shard }}/3
-        run: node -e 'const fs=require("node:fs"),crypto=require("node:crypto"); const body={schema:"hunch.platform-matrix-safety.v1",commit:process.env.GITHUB_SHA,node:process.version,runner_os:process.env.MATRIX_RUNNER_OS,shard:process.env.MATRIX_SHARD,outcome:process.env.MATRIX_SAFETY_OUTCOME,tests:["test/parse.test.ts","test/io.test.ts","test/migrate.test.ts","test/matrix-release-verification.test.ts","test/team-matrix-e2e.test.ts","test/vscode-workspace.test.ts","test/development-preparation.test.ts","test/fixture-environment.test.ts","test/git-merge-range.test.ts","test/workspace-ledger.test.ts","test/workspace-prune.test.ts","test/workspaces.test.ts","test/hook-shared-worktree.test.ts","test/init-shared-autocommit.test.ts","test/task-verify-exit.test.ts","test/update.test.ts","test/test-selection.test.ts","test/dependency-snapshot-isolation.test.ts","test/procstart.test.ts","test/spawn-command.test.ts","test/bounded-spawn.test.ts","test/task-selection.test.ts","test/updatecheck.test.ts","test/verification-launcher.test.ts","test/claudeconfig.test.ts","test/providers.test.ts","test/registry.test.ts","test/lock-parity.test.ts","test/cli-adapter.test.ts","test/provider-exec.test.ts","test/memory-home-policy.test.ts","test/strays.test.ts","test/worktree-hazards.test.ts","test/hook-daemon.test.ts","test/embed.test.ts","test/living-docs.test.ts","test/caller-path.test.ts","test/hook-launcher.test.ts","test/shellveto-hook.test.ts","test/detached-node.test.ts","test/cli-answers.test.ts"]}; const content_hash="sha256:"+crypto.createHash("sha256").update(JSON.stringify(body)).digest("hex"); fs.writeFileSync("platform-matrix-safety.json",JSON.stringify({...body,content_hash},null,2)+"\n");'
+        run: node -e 'const fs=require("node:fs"),crypto=require("node:crypto"); const body={schema:"hunch.platform-matrix-safety.v1",commit:process.env.GITHUB_SHA,node:process.version,runner_os:process.env.MATRIX_RUNNER_OS,shard:process.env.MATRIX_SHARD,outcome:process.env.MATRIX_SAFETY_OUTCOME,tests:["test/parse.test.ts","test/io.test.ts","test/migrate.test.ts","test/matrix-release-verification.test.ts","test/team-matrix-e2e.test.ts","test/vscode-workspace.test.ts","test/development-preparation.test.ts","test/fixture-environment.test.ts","test/git-merge-range.test.ts","test/workspace-ledger.test.ts","test/workspace-prune.test.ts","test/workspaces.test.ts","test/hook-shared-worktree.test.ts","test/init-shared-autocommit.test.ts","test/task-verify-exit.test.ts","test/update.test.ts","test/test-selection.test.ts","test/dependency-snapshot-isolation.test.ts","test/procstart.test.ts","test/spawn-command.test.ts","test/bounded-spawn.test.ts","test/task-selection.test.ts","test/updatecheck.test.ts","test/verification-launcher.test.ts","test/claudeconfig.test.ts","test/providers.test.ts","test/registry.test.ts","test/lock-parity.test.ts","test/cli-adapter.test.ts","test/provider-exec.test.ts","test/memory-home-policy.test.ts","test/strays.test.ts","test/worktree-hazards.test.ts","test/worktree-removal.test.ts","test/hook-daemon.test.ts","test/embed.test.ts","test/living-docs.test.ts","test/caller-path.test.ts","test/hook-launcher.test.ts","test/shellveto-hook.test.ts","test/detached-node.test.ts","test/cli-answers.test.ts"]}; const content_hash="sha256:"+crypto.createHash("sha256").update(JSON.stringify(body)).digest("hex"); fs.writeFileSync("platform-matrix-safety.json",JSON.stringify({...body,content_hash},null,2)+"\n");'
 
       - name: Upload platform Matrix safety receipt
         if: ${{ always() && env.MEMORY_ONLY != 'true' }}

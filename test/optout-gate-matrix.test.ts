@@ -53,6 +53,7 @@ const EXPECTED: Record<string, Kind> = {
   "shared --repo": "input",
   "shared <dir>": "output",
   "worktree <path>": "output",
+  "worktree remove <path>": "input",
   "eval --file": "input",
   "policy corpus --import": "input",
   "import-adr <dir>": "input",

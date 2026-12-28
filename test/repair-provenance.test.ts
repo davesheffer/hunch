@@ -1040,8 +1040,7 @@ for (const action of ["apply", "drop"] as const) {
       assert.equal(runCli(f.root, "repair-provenance", "--from-hook", "--quiet").status, 0);
       const staleHash = /--expect (sha256:[a-f0-9]{64})/.exec(pendingRepairResolution(f.root))?.[1];
       assert.ok(staleHash, "the escalation carries a review hash");
-      laterFeatureCommit(f.root);
-      assert.equal(runCli(f.root, "repair-provenance", "--from-hook", "--quiet").status, 0);
+      writeQueue(f.root, readQueue(f.root).map((r) => ({ ...r, to: f.oldRef })));
       const queueBefore = readFileSync(queueFile(f.root), "utf8");
       const decisionBefore = readFileSync(f.decisionFile, "utf8");
       const verb = action === "apply" ? ["--apply", "--only", "dec_squash_fixture"] : ["--drop", "dec_squash_fixture"];
@@ -1250,5 +1249,69 @@ test("a gc'd commit whose recorded patch-id matches nothing is never file-guesse
     const run = runCli(f.root, "repair-provenance", "--range", `${f.base}..HEAD`);
     assert.equal(run.status, 0, run.stderr);
     assert.deepEqual(readActivePendingRepairs(f.root), [], run.stdout);
+  } finally { f.cleanup(); }
+});
+
+/** main took a branch in as one squash long ago; later another commit changed the same files. */
+function sharedFilesFixture(times = 1) {
+  const root = freshRepo("hunch-repair-shared-");
+  const doc = (n: number, extra = ""): string => Array.from({ length: n }, (_, i) => `line number ${i} of the guide`).join("\n") + `\n${extra}`;
+  const put = (readme: string, install: string): void => { writeFileSync(join(root, "README.md"), readme); mkdirSync(join(root, "src"), { recursive: true }); writeFileSync(join(root, "src/install.ts"), install); };
+  const save = (msg: string): string => { git(root, "add", "-A"); git(root, "commit", "-qm", msg); return git(root, "rev-parse", "HEAD"); };
+  put(doc(5), "export const install = 1;\n"); save("base");
+  git(root, "checkout", "-q", "-b", "lean");
+  const lean = "export const install = 1;\nexport const lean = true;\nexport const cap = 5;\n";
+  put(doc(5, "Use --lean to cap usage.\n"), lean);
+  const orphan = save("install: add --lean");
+  git(root, "checkout", "-q", "main");
+  const right: string[] = [];
+  for (let i = 0; i < times; i++) {
+    if (i) { put(doc(5), "export const install = 1;\n"); save("take it out again"); }
+    put(doc(5, "Use --lean to cap usage.\nBudget: 5 a day.\n"), lean); right.push(save(`rules and --lean (#${i + 1})`));
+  }
+  const oldRef = right.at(-1)!;
+  put(doc(6, "Use --lean to cap usage.\nBudget: 5 a day.\n"), `${lean}export const other = "something else";\n`);
+  const wrong = save("drop the old guide (#9)");
+  git(root, "branch", "-q", "-D", "lean");
+  const d = fullDecision("dec_lean", orphan, "README.md");
+  storeDecisions(root, [{ ...d, related_files: ["README.md", "src/install.ts"] }]);
+  git(root, "checkout", "-q", "-b", "feat/test");
+  return { root, orphan, right, wrong, oldRef, short: (sha: string) => git(root, "rev-parse", "--short", sha), cleanup: () => cleanupDir(root) };
+}
+
+test("a commit that only touches the same files is never proposed: the right one from before the range is", () => {
+  const f = sharedFilesFixture();
+  try {
+    const run = runCli(f.root, "repair-provenance", "--range", `${f.oldRef}..${f.wrong}`);
+    assert.equal(run.status, 0, run.stderr);
+    assert.deepEqual(readQueue(f.root), [{ id: "dec_lean", from: f.orphan, to: f.short(f.right[0]!) }]);
+    assert.match(run.stdout, /the only commit that carries this change/);
+  } finally { f.cleanup(); }
+});
+
+test("where several commits carry the change it says that it is not sure, and queues none", () => {
+  const f = sharedFilesFixture(2);
+  try {
+    const run = runCli(f.root, "repair-provenance", "--range", `${f.oldRef}..${f.wrong}`);
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(run.stdout, /Not sure about dec_lean .*2 commits carry its change/);
+    assert.equal(existsSync(queueFile(f.root)) ? readQueue(f.root).length : 0, 0);
+  } finally { f.cleanup(); }
+});
+
+test("a wrong match queued by an older version can't be applied, and the next look corrects it", () => {
+  const f = sharedFilesFixture();
+  try {
+    const queued = { id: "dec_lean", from: f.orphan, to: f.short(f.wrong) };
+    writeQueue(f.root, [queued]);
+    const refused = runCliRaw(f.root, "repair-provenance", "--apply", "--expect", commitRepairReviewHash([queued], new Set()));
+    assert.equal(refused.status, 1, refused.stdout);
+    assert.match(refused.stderr, /does not carry the change of dec_lean.*Nothing changed/);
+    const record = () => readDecision(join(f.root, ".hunch", "decisions", "dec_lean.json")).commit;
+    assert.equal(record(), f.orphan);
+    assert.equal(runCli(f.root, "repair-provenance").status, 0);
+    assert.equal(readQueue(f.root)[0]!.to, f.short(f.right[0]!));
+    assert.equal(runCli(f.root, "repair-provenance", "--apply").status, 0);
+    assert.equal(record(), f.short(f.right[0]!));
   } finally { f.cleanup(); }
 });

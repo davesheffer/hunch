@@ -31,11 +31,35 @@
       }
     ]
   },
+  "adopt-drafts --keep": {
+    "tests": [
+      {
+        "file": "test/integration-cli-commands-b.test.ts",
+        "title": "cli:adopt-drafts --undo: only what a capture wrote goes back, after a preview and a person's yes, and twice changes nothing more"
+      }
+    ]
+  },
+  "adopt-drafts --only": {
+    "tests": [
+      {
+        "file": "test/integration-cli-commands-b.test.ts",
+        "title": "cli:adopt-drafts --undo: only what a capture wrote goes back, after a preview and a person's yes, and twice changes nothing more"
+      }
+    ]
+  },
   "adopt-drafts --private": {
     "tests": [
       {
         "file": "test/integration-cli-commands-b.test.ts",
         "title": "cli:adopt-drafts: dry run lists drafts unchanged, apply flips them to accepted advisory, and it is idempotent"
+      }
+    ]
+  },
+  "adopt-drafts --undo": {
+    "tests": [
+      {
+        "file": "test/integration-cli-commands-b.test.ts",
+        "title": "cli:adopt-drafts --undo: only what a capture wrote goes back, after a preview and a person's yes, and twice changes nothing more"
       }
     ]
   },
@@ -3786,6 +3810,38 @@
       {
         "file": "test/cli-flags-risky.test.ts",
         "title": "worktree --no-share skips the shared overlay pointer that the default registers; --branch creates the named branch"
+      }
+    ]
+  },
+  "worktree records --forget": {
+    "tests": [
+      {
+        "file": "test/worktree-remove-cli.test.ts",
+        "title": "a record nobody committed outlives its worktree and can be brought back, with auto_commit ${mode}"
+      }
+    ]
+  },
+  "worktree records --restore": {
+    "tests": [
+      {
+        "file": "test/worktree-remove-cli.test.ts",
+        "title": "a record nobody committed outlives its worktree and can be brought back, with auto_commit ${mode}"
+      }
+    ]
+  },
+  "worktree records --show": {
+    "tests": [
+      {
+        "file": "test/worktree-remove-cli.test.ts",
+        "title": "a record nobody committed outlives its worktree and can be brought back, with auto_commit ${mode}"
+      }
+    ]
+  },
+  "worktree remove --dry-run": {
+    "tests": [
+      {
+        "file": "test/worktree-remove-cli.test.ts",
+        "title": "a record nobody committed outlives its worktree and can be brought back, with auto_commit ${mode}"
       }
     ]
   }

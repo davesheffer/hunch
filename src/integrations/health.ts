@@ -207,7 +207,9 @@ export function inspectIntegrations(root: string, selected?: Harness): Integrati
         // One finding per file and version, however often the pin repeats (the bootstrap carries it twice).
         if (report.pins.some(p => p.file === file && p.version === version)) continue;
         report.pins.push({ file, version });
-        if (version !== report.expectedVersion) report.issues.push({ file, code: "version-drift", detail: `Hunch ${version} differs from expected ${report.expectedVersion}; run hunch integrations repair-pins` });
+        if (version !== report.expectedVersion) report.issues.push({ file, code: "version-drift", detail: isNewerVersion(version, HUNCH_VERSION) ? `Hunch ${version} is newer than the ${HUNCH_VERSION} that runs here; run hunch update`
+          : isNewerVersion(version, report.expectedVersion) ? `Hunch ${version} is newer than the ${report.expectedVersion} in package.json; run hunch update`
+          : `Hunch ${version} differs from expected ${report.expectedVersion}; run hunch integrations repair-pins` });
       }
     }
   };
@@ -449,13 +451,16 @@ export function hooksToRenew(root: string): Array<"cursor" | "vscode" | "antigra
 
 /** The Hunch this project's assistants use, where a teammate brought it past the one that runs here.
  *  Writing this one's settings over it would take the whole team back. */
-export function newerHere(root: string): string | null {
+export function newerHere(root: string, than: string = HUNCH_VERSION): string | null {
   try {
-    return inspectIntegrations(root).pins.map((p) => p.version).filter((v) => isNewerVersion(v, HUNCH_VERSION)).sort((a, b) => (isNewerVersion(a, b) ? -1 : 1))[0] ?? null;
+    return inspectIntegrations(root).pins.map((p) => p.version).filter((v) => isNewerVersion(v, than)).sort((a, b) => (isNewerVersion(a, b) ? -1 : 1))[0] ?? null;
   } catch { return null; }
 }
 /** Why this older Hunch leaves the project's settings alone. */
 export const newerLine = (newer: string): string => `this project uses Hunch ${newer}, newer than the ${HUNCH_VERSION} that runs here, so nothing was changed. Update yours first: npm i -g @davesheffer/hunch@${newer}`;
+
+/** The same where package.json is what stayed behind. */
+export const newerThanDeclaredLine = (newer: string, declared: string): string => `this project's assistants use Hunch ${newer}, newer than the ${declared} in its package.json, so nothing was changed. To bring both to the latest: hunch update`;
 
 /** What keeps this project's assistants from the Hunch that runs here, with the way out, in plain words. */
 export function assistantNeeds(root: string): string[] {

@@ -80,11 +80,12 @@
 <h2 id="on-another-computer">במחשב אחר<a class="anchor" href="#on-another-computer" aria-label="קישור אל במחשב אחר">#</a></h2>
 <p>בפרויקט לא כתוב איפה הזיכרון הפרטי שלו, ולכן מחשב אחר, שיחה בענן או חבר צוות לא מוצאים אותו. Hunch אומר שם שזה המצב, ולא שומר כלום עד שמחברים אותו:</p>
 <div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>hunch private --repo git@github.com:acme/shop-private.git</code></pre></div>
-<p>הפקודה <code>hunch private</code> לבדה הייתה פותחת זיכרון שני, ריק.</p>
+<p>הפקודה <code>hunch private</code> לבדה רק מראה מה המצב ומה היא הייתה מגדירה. אם מאשרים לה כאן, נפתח זיכרון שני, ריק.</p>
 <p>מה ששומרים במחשב אחד מגיע לאחר כשמתחילה שם שיחה, או אחרי כדקה. חבר צוות שהזיכרון היה אצלו ב-repository של הקוד מאבד אותו עם ה-pull שמביא את המעבר, עד שגם הוא מתחבר.</p>
 <p>העוזר והטרמינל שלכם עדיין רואים הכול, כזיכרון אחד.</p>
 <h2 id="private-or-shared">פרטי או משותף?<a class="anchor" href="#private-or-shared" aria-label="קישור אל פרטי או משותף?">#</a></h2>
 <p>הפקודות <code>hunch private</code> ו-<code>hunch shared</code> הן אותו רעיון. עם <code>shared</code> הכתובת נכתבת בפרויקט, כדי שחברי צוות יוכלו להתחבר. עם <code>private</code> רק אתם יודעים אותה. ראו <a href="/he/docs/team">צוות</a>.</p>
+<p>בלי תיקייה ובלי אפשרות, שתי הפקודות מראות מה מחובר עכשיו ומה הן היו משנות, ואז צריך אישור של אדם. סקריפט שמריץ אותן כך נעצר עם קוד יציאה 4, ושום דבר לא משתנה. כשכותבים מה רוצים, למשל <code>--repo &lt;address&gt;</code>, הן פועלות מיד.</p>
 <h2 id="settings">הגדרות<a class="anchor" href="#settings" aria-label="קישור אל הגדרות">#</a></h2>
 <div class="tbl" tabindex="0" role="region" aria-label="הגדרה, השפעה"><table><thead><tr><th scope="col">הגדרה</th><th scope="col">השפעה</th></tr></thead><tbody><tr><td><code>hunch switches resume_private off</code></td><td>משאירה רשומות פרטיות מחוץ לתזכורת שמופיעה כשחוזרים ל-branch</td></tr><tr><td><code>HUNCH_PRIVATE_DIR</code></td><td>משתמשת בתיקייה אחרת בטרמינל הזה</td></tr><tr><td><code>memory</code> בקובץ <code>.hunch/config.json</code></td><td>אילו סוגי רשומות נשארים ב-repository. ראו <a href="/he/docs/settings#memory">הגדרות</a></td></tr></tbody></table></div>
 <p>הפקודה <code>hunch memory-policy status</code> מראה לאן הולכות הרשומות עכשיו.</p>

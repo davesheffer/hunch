@@ -10,7 +10,7 @@ import { test } from "node:test";
 import { ciWorkflowYaml } from "../src/integrations/ciAction.js";
 import { KEEP_OUT, NOT_CHECKED } from "../src/integrations/keepOut.js";
 import { hunchCliArgs } from "./cli-invocation.js";
-import { cleanupDir } from "./fixtures.js";
+import { cleanupDir, personTokenEnv } from "./fixtures.js";
 import { anyFileHolds, cli, hook, makeTeam, mcp, sharedHistory, type Member } from "./team-fixture.js";
 
 const git = (m: Member, ...args: string[]): string => execFileSync("git", args, { cwd: m.root, env: m.env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
@@ -47,17 +47,48 @@ test("a private memory is never put in, around or as the code repository, and no
   } finally { cleanupDir(base); }
 });
 
-test("plain `hunch private` and `hunch shared` work, and a memory folder that is gone says so and how to get it back", { timeout: 300_000 }, () => {
+test("plain `hunch private` and `hunch shared` show how things are and change nothing before a person says yes", { timeout: 300_000 }, () => {
+  const nobody = { HUNCH_PERSON_TOKEN: "" };
   for (const command of ["private", "shared"]) {
     const { m, base } = solo();
     try {
-      assert.match(cli(m, [command, "--no-hook"]), /overlay enabled/);
+      cli(m, ["init", "--no-index", "--no-providers"]);
+      const person = personTokenEnv(join(base, "person"));
+      mkdirSync(join(m.root, ".hunch/decisions"), { recursive: true });
+      writeFileSync(join(m.root, ".hunch/decisions/dec_stays000001.json"), JSON.stringify({ id: "dec_stays000001", title: "Stays here", status: "accepted", context: "", decision: "Keep it.", date: "2026-01-01T00:00:00.000Z", provenance: { source: "human_confirmed", confidence: 1, evidence: [], last_verified: "2026-01-01T00:00:00.000Z" } }));
+      git(m, "add", "-A"); git(m, "commit", "-qm", "memory");
+      const tree = (): Record<string, string> => Object.fromEntries((readdirSync(m.root, { recursive: true, withFileTypes: true }))
+        .filter((f) => f.isFile()).map((f) => join(f.parentPath, f.name)).filter((f) => !/[\\/](?:index|hunch\.sqlite.*|index\.db.*)$|\.hunch-cache/.test(f) || f.includes(join(".hunch", "edges")))
+        .map((f) => [f, readFileSync(f, "base64")]));
+      const before = tree();
+      for (const args of [[command], [command, "--no-hook", "--no-auto-commit"]]) {
+        const said = cli(m, args, { status: 4, env: nobody });
+        assert.match(said, /no memory outside this repository is connected[\s\S]*1 record\(s\) in this repository: 1 decisions/);
+        assert.equal(/move all 1 record\(s\) there/.test(said), command === "private", said);
+        assert.equal(/change Hunch's Git hooks/.test(said), args.length === 1, said);
+        assert.match(said, new RegExp(`Only a person can set up a ${command} memory[\\s\\S]*Nothing was changed`));
+        assert.deepEqual(tree(), before, args.join(" "));
+      }
+      assert.match(cli(m, [command], { env: person }), /overlay enabled/, "with a person's yes it goes on");
+      assert.equal(existsSync(join(m.root, ".hunch/decisions/dec_stays000001.json")), command === "shared");
+      const after = tree();
+      assert.match(cli(m, [command], { status: 4, env: nobody }), new RegExp(`connected to a ${command} memory: .*\\.hunch-private.*only on this machine`));
+      assert.deepEqual(tree(), after, "asked again, it still only shows");
+    } finally { cleanupDir(base); }
+  }
+});
+
+test("plain `hunch private` and `hunch shared` work, and a memory folder that is gone says so and how to get it back", { timeout: 300_000 }, () => {
+  for (const command of ["private", "shared"]) {
+    const { m, base } = solo(), env = personTokenEnv(join(base, "person"));
+    try {
+      assert.match(cli(m, [command, "--no-hook"], { env }), /overlay enabled/);
       cleanupDir(join(m.root, ".hunch-private"));
       const said = cli(m, ["doctor"], { status: 1 });
       assert.match(said, /memory is kept in .*\.hunch-private.*that folder is missing/);
       assert.match(said, new RegExp(`hunch ${command}\``));
       assert.doesNotMatch(said, /publication boundary/);
-      cli(m, [command, "--no-hook"]);
+      cli(m, [command, "--no-hook"], { env });
       cli(m, ["status"]);
       cleanupDir(join(m.root, ".hunch-private/.git"));
       assert.match(cli(m, ["status"], { status: 1 }), /no longer a Git repository/);

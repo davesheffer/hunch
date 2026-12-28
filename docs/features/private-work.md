@@ -61,7 +61,7 @@ The project doesn't say where its private memory is, so another computer, a clou
 hunch private --repo git@github.com:acme/shop-private.git
 ```
 
-Plain `hunch private` would start a second, empty memory.
+Plain `hunch private` only shows how things are and what it would set up. Agreeing to that here would start a second, empty memory.
 
 What you save on one computer reaches the other when a session starts there, or about a minute later. A teammate who had the memory in the code repository loses it with the pull that brings the move, until they connect too.
 
@@ -70,6 +70,8 @@ Your assistant and your terminal still see everything, as one memory.
 ## Private or shared?
 
 `hunch private` and `hunch shared` are the same idea. With `shared`, the address is written into the project, so that teammates can connect. With `private`, only you know it. See [Team](team.md).
+
+Without a folder or an option, both show what is connected now and what they would change, and then need a person's yes. A script that runs them bare stops with exit code 4 and changes nothing. Name what you want, for example `--repo <address>`, and they act at once.
 
 ## Settings
 

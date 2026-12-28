@@ -142,12 +142,13 @@ test("working privately in one repository: no command, tool or hook changes its 
 // Files that write without the atomic writers. Each writes nothing a team shares: caches, scratch
 // folders, locks, this machine's own files, files outside .hunch/. A memory write belongs in
 // JsonStore or writeFileAtomic, which ask privateGate; so a new name here is a question, not a chore.
+// worktreeRemoval only takes away what is in its copies; what it writes back goes through the atomic writer.
 const RAW_WRITERS = new Set(`cli/hookDaemon cli/checkCommands cli/recordCommands cli/setupCommands cli/syncCommands cli/upkeepCommands cli/teamStore cli/testTrace cli/verify constitution/basePolicies constitution/behaviorEvaluator constitution/behaviorWorkspace
   constitution/behaviorDependencies constitution/replay constitution/replayCache
   constitution/replayWorker constitution/repository constitution/safeCheckout constitution/sourceMutation core/chatNotes core/cochange core/events core/footprint core/graphStatus core/hld core/hookHold core/hookcache
   core/inferredApplications core/io core/leftovers core/lifecycle core/machine core/personGate core/pipeline core/safeRepoFile core/saveNudge core/served core/shellwrites core/taskRecord store/keptRecords core/taskReport
   core/updatecheck extractors/git extractors/moves extractors/nativeTreeSitter extractors/parseAhead integrations/ciAction integrations/claudeConfig integrations/findingState integrations/gitignore integrations/health integrations/hookLauncher integrations/hooks integrations/madrManifest
-  integrations/ruleFiles integrations/sync integrations/team integrations/uninstall serve/stateProof serve/writelock store/db store/designHome store/jsonStore store/personalHome synthesis/cliAdapter wiki/wiki`.split(/\s+/));
+  integrations/ruleFiles integrations/sync integrations/team integrations/uninstall integrations/worktreeRemoval serve/stateProof serve/writelock store/db store/designHome store/jsonStore store/personalHome synthesis/cliAdapter wiki/wiki`.split(/\s+/));
 
 test("a new way to write memory goes through the one gate", () => {
   const src = resolve(import.meta.dirname, "../src");

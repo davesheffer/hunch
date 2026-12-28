@@ -7,6 +7,8 @@ import { join } from "node:path";
 import { updateHunch, runNpm, runningFromGlobalInstall, probeGlobalRoot, type Manager } from "../src/cli/update.js";
 import { Command } from "commander";
 import { registerIntegrationCommands } from "../src/cli/integrations.js";
+import { inspectIntegrations } from "../src/integrations/health.js";
+import { SCHEMA_VERSION } from "../src/core/migrate.js";
 import { writeCodexConfig, writeCodexHooks } from "../src/integrations/providers.js";
 
 const pkg = "@davesheffer/hunch";
@@ -127,6 +129,67 @@ test("pin repair gives Codex trust guidance only when its hook commands changed"
     process.chdir(previousCwd);
     process.exitCode = previousExitCode;
     f.cleanup();
+  }
+});
+
+test("an older Hunch never takes a newer project's settings back, and says to update itself", () => {
+  const cases: Array<[string, unknown, string, RegExp]> = [
+    ["the CLI is older", undefined, "99.0.0", /uses Hunch 99\.0\.0, newer than .*npm i -g @davesheffer\/hunch@99\.0\.0/s],
+    ["package.json is behind", { dependencies: { [pkg]: "1.0.0" } }, "1.5.0", /1\.5\.0, newer than the 1\.0\.0 in its package\.json.*hunch update/s],
+  ];
+  for (const [name, manifest, pinned, says] of cases) {
+    const f = fixture(manifest), cwd = process.cwd(), exit = process.exitCode, { log, error } = console;
+    try {
+      mkdirSync(join(f.root, ".git"));
+      const inv = { command: "npx", args: ["-y", `--package=hunch-exact@npm:${pkg}@${pinned}`, "hunch"] };
+      writeCodexConfig(f.root, inv);
+      writeCodexHooks(f.root, inv);
+      const files = () => [".codex/config.toml", ".codex/hooks.json"].map((p) => readFileSync(join(f.root, p), "utf8"));
+      const before = files();
+      const drift = inspectIntegrations(f.root).issues.filter((i) => i.code === "version-drift").map((i) => i.detail);
+      assert.ok(drift.length > 0 && drift.every((d) => d.endsWith("run hunch update")), `${name}: ${drift}`);
+      process.chdir(f.root);
+      console.log = f.log; console.error = f.log;
+      const program = new Command();
+      registerIntegrationCommands(program, () => { throw new Error("nothing may be written"); });
+      program.parse(["node", "hunch", "integrations", "repair-pins"]);
+      assert.equal(process.exitCode, 1, name);
+      assert.match(f.logs.join("\n"), says, name);
+      assert.deepEqual(files(), before, name);
+    } finally { console.log = log; console.error = error; process.chdir(cwd); process.exitCode = exit; f.cleanup(); }
+  }
+});
+
+test("update stops where npm offers an older Hunch than the project has", () => {
+  for (const manifest of [{ dependencies: { [pkg]: "^10.0.0" } }, undefined]) {
+    const f = fixture(manifest);
+    try {
+      if (!manifest) {
+        mkdirSync(join(f.root, ".git"));
+        writeCodexConfig(f.root, { command: "npx", args: ["-y", `--package=hunch-exact@npm:${pkg}@10.0.0`, "hunch"] });
+      }
+      assert.throws(() => updateHunch(f.root, {}, f.run, f.log, () => null), /uses Hunch 10\.0\.0, newer than 9\.8\.7.*Nothing was changed/);
+      assert.deepEqual(f.calls.map((c) => c[0]), ["view"], "npm was only asked");
+    } finally { f.cleanup(); }
+  }
+});
+
+test("after an update, an older memory format is told once with the command, and stays as it is", () => {
+  for (const version of [1, SCHEMA_VERSION]) {
+    const f = fixture(), cwd = process.cwd(), exit = process.exitCode, { log } = console;
+    try {
+      mkdirSync(join(f.root, ".git"));
+      mkdirSync(join(f.root, ".hunch"));
+      const file = join(f.root, ".hunch/manifest.json"), text = JSON.stringify({ schema_version: version });
+      writeFileSync(file, text);
+      process.chdir(f.root);
+      console.log = f.log;
+      const program = new Command();
+      registerIntegrationCommands(program, () => []);
+      program.parse(["node", "hunch", "integrations", "repair-pins"]);
+      assert.equal(f.logs.filter((l) => /older format \(v1.*hunch migrate$/.test(l)).length, version === 1 ? 1 : 0, f.logs.join("\n"));
+      assert.equal(readFileSync(file, "utf8"), text);
+    } finally { console.log = log; process.chdir(cwd); process.exitCode = exit; f.cleanup(); }
   }
 });
 

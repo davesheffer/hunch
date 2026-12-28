@@ -1,4 +1,4 @@
-<!-- follows ce2db74bc64c -->
+<!-- follows 545812665e72 -->
 # הגדרות
 
 אפשר לעבוד עם Hunch בלי לשנות כאן כלום. ההגדרות נמצאות בארבעה מקומות:
@@ -29,7 +29,7 @@
 | `--memory-only` | רק תיקיית הזיכרון, בלי hooks: לפרויקט שמקבל את Hunch [מהתוסף](features/plugin.md) |
 | `--no-agent-hooks` | לא להתחבר לאירועים של העוזר. העוזר יקבל זיכרון רק כשהוא מבקש |
 | `--no-index` | לא לקרוא את הקוד עכשיו. מריצים `hunch index` אחר כך |
-| `--private-sync`, `--shared-sync` | לשמור את מה שנלמד מ-commits בזיכרון שמחוץ ל-repository הזה. הפקודות `hunch private` ו-`hunch shared` מגדירות את זה בשבילכם |
+| `--private-sync`, `--shared-sync` | לשמור את מה שנלמד מ-commits בזיכרון שמחוץ ל-repository הזה. הפקודות `hunch private --repo <address>` ו-`hunch shared --repo <address>` מגדירות את זה בשבילכם |
 | `--details` | להציג כל שלב |
 
 ```bash
@@ -107,7 +107,7 @@ hunch firmness off --here   # only for your copy, on this machine
 
 ### `memory`
 
-איפה הרשומות נשמרות כשלפרויקט יש גם [זיכרון פרטי או משותף](features/team.md). הפקודות `hunch private` ו-`hunch shared --migrate` כותבות את זה בשבילכם.
+איפה הרשומות נשמרות כשלפרויקט יש גם [זיכרון פרטי או משותף](features/team.md). הפקודות `hunch private --repo <address>` ו-`hunch shared --migrate` כותבות את זה בשבילכם.
 
 | שם | מה הוא עושה | ברירת מחדל |
 | --- | --- | --- |

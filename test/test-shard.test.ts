@@ -14,7 +14,7 @@ import {
   SHARD_PROFILES,
   selectShard,
   verifyDelegatedGateReceipt,
-  verifyNode24Evidence,
+  verifyNode22Evidence, verifyNode24Evidence,
   verifyShardManifests,
 } from "../tooling/test-shard.mjs";
 
@@ -189,6 +189,24 @@ test("verify-node24 rejects shard manifests recorded on another Node line", () =
       assert.ok(errors.includes(`shard ${index}/4: ran on Node "v22.11.0", expected Node 24`), errors.join("\n"));
     }
     assert.ok(!errors.some((error) => /shard input differs|ran in no shard/.test(error)), "only the Node line is wrong here");
+  } finally {
+    cleanupDir(dir);
+  }
+});
+
+test("verify-node22 needs every shard on Node 22 and the delegated gate beside them", () => {
+  const dir = mkdtempSync(join(tmpdir(), "hunch-test-shard-node22-"));
+  try {
+    const suite = readdirSync("test").filter((name) => name.endsWith(".test.ts")).map((name) => `test/${name}`);
+    manifestsFor(suite, 4, { node: "v22.11.0", platform: "linux" }, "suite").forEach((manifest, offset) => {
+      if (offset === 3) return;
+      mkdirSync(join(dir, `test-shard-node-22-${offset + 1}-${COMMIT}`), { recursive: true });
+      writeFileSync(join(dir, `test-shard-node-22-${offset + 1}-${COMMIT}`, "test-shard-manifest.json"), JSON.stringify(manifest));
+    });
+    const { errors } = verifyNode22Evidence({ dir, commit: COMMIT, total: 4 });
+    assert.ok(errors.some((error) => /shard 4\/4 is missing/.test(error)), errors.join("\n"));
+    assert.ok(errors.some((error) => /expected exactly one release-gate\.json, found 0/.test(error)));
+    assert.ok(!errors.some((error) => /expected Node 22|different file set/.test(error)), errors.join("\n"));
   } finally {
     cleanupDir(dir);
   }

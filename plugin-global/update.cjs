@@ -76,6 +76,8 @@ async function update(what, given) {
   if (dep && dep.version !== version) { say(`${name} has Hunch in its package.json, so its package manager updates it. In ${dir} run \`${packageCommand(dir, dep.list)}\`, and after that \`${command("update", dir)}\`, which brings the rest to the same version. If the first one fails, change nothing more and tell the user.`, told); return 0; }
   // The new version updates the project: what an old one gets wrong about updating no longer matters.
   let r = hunch(dir, "integrations", "repair-pins");
+  // Its records stay in their format until a person decides: the whole team shares them.
+  const format = String(r.stdout ?? "").split("\n").find((l) => l.includes("hunch migrate")) ?? "", later = format && `It also said: "${format.trim()}" Tell the user, and don't run it without their yes.`;
   // "Always" is a yes to all of it: what an older setup never had, for an assistant or in this clone, is added too.
   if (r.status === 0 && isAlways(dir)) r = hunch(dir, "init", "--all-assistants");
   const after = changed(git, dir) ?? new Map(), files = [...after].filter(([p, h]) => before.get(p) !== h).map(([p]) => p), list = files.length ? `It changed: ${files.slice(0, 20).join(", ")}${files.length > 20 ? ` and ${files.length - 20} more` : ""}.` : "";
@@ -84,16 +86,16 @@ async function update(what, given) {
     const tried = machine(TRIED); save(tried, JSON.stringify({ ...json(tried), [`! ${dir}`]: version }));
     say(`Hunch ${version} could not finish updating ${name}. ${list ? `${list} Nothing was committed.` : "Nothing was changed."} Tell the user in one or two sentences what needs their hand, and change nothing more for it without asking. What it said:`, `${r.stdout ?? ""}\n${r.stderr ?? ""}${r.error ? r.error.message : ""}`.trim().slice(-2500)); return 1;
   }
-  if (!files.length) { say(`${name} already has Hunch ${version}.`); return 0; }
-  if (what === "update" && !isAlways(dir)) { say(`Hunch updated to ${version} in ${name}. ${list} Say so in one line, and leave committing to the user.`); return 0; }
+  if (!files.length) { say(`${name} already has Hunch ${version}.`, later); return 0; }
+  if (what === "update" && !isAlways(dir)) { say(`Hunch updated to ${version} in ${name}. ${list} Say so in one line, and leave committing to the user.`, later); return 0; }
   const mine = files.filter((p) => before.has(p)), why = dep && before.has("package.json") ? "package.json and the lock file changed with it" : mine.length ? `${mine.join(", ")} already had unsaved changes` : heldBack(git, dir);
   if (!why) {
     const done = git("add", "--", ...files).ok ? git("commit", "-q", "-m", `Update Hunch to ${version}`, "--", ...files) : { ok: false, err: "git add failed" };
-    if (done.ok) { say(`Hunch updated to ${version} in ${name}, in a commit of its own; nothing was pushed. Tell the user in one line: "Hunch updated to ${version}".`, told, `If they don't want this any more: \`${command("ask", dir)}\``); return 0; }
+    if (done.ok) { say(`Hunch updated to ${version} in ${name}, in a commit of its own; nothing was pushed. Tell the user in one line: "Hunch updated to ${version}".`, later, told, `If they don't want this any more: \`${command("ask", dir)}\``); return 0; }
     git("reset", "-q", "--", ...files);
-    say(`Hunch updated to ${version} in ${name}, but git refused the commit: ${done.err.slice(-600) || "no reason given"}`, `${list} Tell the user in one line; the files can go along with the next commit.`, told); return 0;
+    say(`Hunch updated to ${version} in ${name}, but git refused the commit: ${done.err.slice(-600) || "no reason given"}`, `${list} Tell the user in one line; the files can go along with the next commit.`, later, told); return 0;
   }
-  say(`Hunch updated to ${version} in ${name}. No commit of its own, because ${why}: let the files go along with the next commit.`, `${list} Tell the user in one line.`, told); return 0;
+  say(`Hunch updated to ${version} in ${name}. No commit of its own, because ${why}: let the files go along with the next commit.`, `${list} Tell the user in one line.`, later, told); return 0;
 }
 /** What to tell the assistant about a project whose own Hunch is behind the one in this plugin; empty when nothing is to be said. */
 async function due(dir, mine, nobody, remote) {
