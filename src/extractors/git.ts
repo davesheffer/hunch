@@ -3465,6 +3465,12 @@ function groundingAuthoredBytes(blob: Buffer): Buffer | null {
   return out.subarray(0, n);
 }
 
+/** Whether two versions of a doc Hunch writes to differ only in Hunch's own block (or in line endings). */
+export function onlyHunchBlockDiffers(before: Buffer, after: Buffer): boolean {
+  const a = groundingAuthoredBytes(before), b = groundingAuthoredBytes(after);
+  return !!a && !!b && a.equals(b);
+}
+
 const GROUNDING_PATHS = [...FULLY_MANAGED_GROUNDING_PATHS, ...PARTIALLY_MANAGED_GROUNDING_PATHS];
 
 /** A doc Hunch writes to, by its path from the git top-level. */

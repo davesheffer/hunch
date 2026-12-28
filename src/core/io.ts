@@ -171,7 +171,7 @@ function isRenameContention(error: unknown): boolean {
 /** Atomically create a complete file only when no target exists. A same-dir
  * hard link publishes the fully written temp inode with create-if-absent
  * semantics, so concurrent lifecycle writers can never be overwritten. */
-export function writeFileAtomicIfAbsent(file: string, data: string): boolean {
+export function writeFileAtomicIfAbsent(file: string, data: string | Uint8Array): boolean {
   admitMemoryWrite(file);
   const tmp = `${file}.tmp${process.pid}.${counter++}`;
   // An occupied temp path is an error, not evidence that the target exists.
