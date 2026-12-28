@@ -63,7 +63,7 @@ export async function putInOrder(store: HunchStore, root: string, { pulled, why 
 
   if (git) await attempt("Git hooks", () => {
     // A clone, or a folder that became a Git project after the setup: what the first assistant session would do.
-    if (cloneHooksLine(root, () => store)) { did.push("Added Hunch's Git hooks to this copy: what is saved here goes along with your commits"); return; }
+    if (!carriedByPlugin() && cloneHooksLine(root, () => store)) { did.push("Added Hunch's Git hooks to this copy: what is saved here goes along with your commits"); return; }
     // The plugin's own copy is not what this project's hooks should run.
     if (isLinkedWorktree(root) || carriedByPlugin()) return;
     const fixed = refreshGitHooks(root, resolveInvocation().shell);

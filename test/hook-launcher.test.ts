@@ -163,6 +163,7 @@ function fixture(t: T) {
     npm_config_prefix: prefix,
     APPDATA: join(base, "appdata"),
     LOCALAPPDATA: join(base, "localappdata"),
+    CLAUDE_CONFIG_DIR: join(base, "no-claude"),
   };
   /** Install a fake @davesheffer/hunch at `dir` whose CLI echoes `tag`, args and stdin and exits 3. */
   const pkg = (dir: string, version: string, tag = "HIT", entrySource?: string) => {
@@ -197,6 +198,37 @@ test("hook launcher: finds the pinned CLI under the global prefix (npm_config_pr
   f.pkg(join(f.cache, "_npx", "aaa", "node_modules", "@davesheffer", "hunch"), "9.9.9", "CACHE");
   r = f.run();
   assert.equal(r.stdout, "CACHE hook <IN>", r.stderr);
+});
+
+/** The Hunch plugin as Claude Code keeps it under its plugins folder, with a fake CLI. */
+function plugin(f: ReturnType<typeof fixture>, at: string[], version: string, tag = "PLUGIN", name = "hunch-global"): string {
+  const dir = join(f.base, "claude", "plugins", ...at);
+  f.pkg(join(dir, "app"), version, tag);
+  mkdirSync(join(dir, ".claude-plugin"), { recursive: true });
+  writeFileSync(join(dir, ".claude-plugin", "plugin.json"), JSON.stringify({ name }));
+  return dir;
+}
+
+for (const [where, at] of [["synced from the account", ["synced", "acc", "hunch-global"]], ["installed from a marketplace", ["cache", "market", "hunch-global", "9.9.9"]]] as const) {
+  test(`hook launcher: with nothing installed it runs the copy inside the Hunch plugin, ${where}, and downloads nothing`, (t) => {
+    const f = fixture(t), env = { CLAUDE_CONFIG_DIR: join(f.base, "claude") };
+    plugin(f, [...at], "9.9.9");
+    const r = f.run(env);
+    assert.equal(r.stdout, "PLUGIN hook <IN>", r.stderr);
+    assert.equal(r.status, 3);
+    f.pkg(join(f.cache, "_npx", "aaa", "node_modules", "hunch-exact"), "9.9.9");
+    assert.equal(f.run(env).stdout, "HIT hook <IN>", "an installed copy has the parsers and wins");
+  });
+}
+
+test("hook launcher: a plugin with another version, another name or half its files is a miss", (t) => {
+  const f = fixture(t), env = { CLAUDE_CONFIG_DIR: join(f.base, "claude") };
+  plugin(f, ["synced", "a", "hunch-global"], "9.9.8");
+  plugin(f, ["synced", "b", "hunch-global"], "9.9.9", "OTHER", "someone-else");
+  rmSync(join(plugin(f, ["synced", "c", "hunch-global"], "9.9.9"), "app", "dist"), { recursive: true }); // rmSync-ok: the missing files are what is tested
+  assert.equal(f.run(env).stdout, NPX_OUT);
+  plugin(f, ["synced", "d", "hunch-global"], "9.9.9");
+  assert.equal(f.run(env).stdout, "PLUGIN hook <IN>", "and does not hide a good one");
 });
 
 test("hook launcher: a symlinked (npm link) package of the pinned version is never run", (t) => {
