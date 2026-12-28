@@ -84,6 +84,7 @@ memory committed at this milestone (1 decisions); not pushed</code></pre></div>
 <h2 id="limits">מגבלות<a class="anchor" href="#limits" aria-label="קישור אל מגבלות">#</a></h2>
 <ul><li>אין ניקוי של commits ש-Hunch כבר עשה בעבר.</li><li>הפקודה <code>hunch push</code> דוחפת את ה-branch שלכם, קוד וזיכרון. Hunch אף פעם לא דוחף את הקוד שלכם מעצמו.</li></ul>
 <h2 id="common-problems">בעיות נפוצות<a class="anchor" href="#common-problems" aria-label="קישור אל בעיות נפוצות">#</a></h2>
+<p><strong>בדיקת review דוחה commit בשם <code>hunch: …</code>.</strong> Hunch עשה את ה-commit הזה אחרי שלכם, ולכן אף אחד לא עבר עליו, ו-Hunch לא חותם על ה-commits שלו. מריצים שוב <code>hunch init</code>, או <code>hunch quiet --apply --style next-commit</code>, ועושים commit ל-<code>.hunch/config.json</code>. מכאן והלאה הזיכרון הוא חלק מה-commit שלכם, ועובר איתו review וחתימה. הגדרה שמישהו בחר נשארת כמו שהיא גם אחרי <code>hunch init</code>.</p>
 <p><strong>מופיע &quot;goes along with your next commit&quot;.</strong> זו הדרך הראשונה בפעולה. הכול תקין.</p>
 <p><strong>מופיע &quot;.hunch/… was changed after Hunch saved it&quot;.</strong> אתם או תוכנה כלשהי שיניתם את הרשומה בין השמירה ל-commit. היא תצטרף ל-commit שאחרי הנוכחי. אין מה לעשות.</p>
 <p><strong>השינוי שלי ב-<code>.hunch/config.json</code> לא נמצא ב-commit.</strong> Hunch מצרף רק רשומות. הגדרה ששיניתם מחכה עד שתעשו לה commit בעצמכם.</p>

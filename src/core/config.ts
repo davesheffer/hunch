@@ -69,11 +69,12 @@ export interface HunchConfig {
   auto_commit?: unknown;
   /** Where the derived code graph (.hunch/symbols, .hunch/edges) lives: "local" keeps it
    *  gitignored and rebuilt per clone, so branches never conflict on it (#740). Absent = it
-   *  is committed with the rest of .hunch/. */
+   *  stays committed where git already has it; `hunch init` and `hunch index` set "local" elsewhere. */
   index?: "local";
   /** "shared" commits finished-task records (.hunch/tasks/) like any other memory; by default each machine keeps its own. */
   task_records?: "shared";
-  /** "always": the plugin for a Claude account updates this project's Hunch without asking. */
+  /** "always": the plugin for a Claude account updates this project's Hunch without asking.
+   *  Read by the plugin (plugin-global/update.cjs), not by the CLI. */
   update?: "always";
   /** Who may sign what counts for everyone: Git e-mail addresses, or `*@company.com`. Absent =
    *  everybody. Read as written; src/core/approvers.ts decides. */
@@ -133,6 +134,10 @@ export function autoCommitPolicyOf(raw: unknown): AutoCommitPolicy {
   }
   return { kind: "branches", branches: [...branches] as string[] };
 }
+
+/** Nobody chose an `auto_commit` yet. `true` acts the same, but it is a choice and is kept. */
+export const autoCommitUnset = (paths: HunchPaths): boolean =>
+  readAutoCommitPolicy(paths.hunch).kind === "default" && readSharedConfig(paths).auto_commit === undefined;
 
 /** The auto-commit policy of the .hunch/ dir `hunchDir`, read fresh on every call. A
  *  missing config is the default; an unreadable, unparseable or non-object one is

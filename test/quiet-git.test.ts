@@ -10,12 +10,13 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { mkConstraint } from "./helpers.js";
 import { hunchPaths } from "../src/core/paths.js";
 import { HunchStore } from "../src/store/hunchStore.js";
 import { flushCapture, publicCommitHold } from "../src/integrations/sync.js";
 import { isDeployBranch } from "../src/extractors/git.js";
+import { ensureGitignore, graphIgnore } from "../src/integrations/gitignore.js";
 import { mergeHunchJson } from "../src/store/merge.js";
 
 const env: NodeJS.ProcessEnv = { ...isolatedCliEnv(), GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t", HUNCH_PRIVATE_DIR: "", HUNCH_SYNTH_PROVIDER: "deterministic" };
@@ -46,6 +47,11 @@ function legacyRepo(t: TestContext): string {
   writeFileSync(join(root, ".gitignore"), ".hunch/*.sqlite*\n.hunch-cache/\n.hunch/local.json\n");
   const r = hunch(root, "index", "--no-auto-commit");
   assert.equal(r.status, 0, r.out);
+  // Today's index keeps a new graph out of git; undo that, as an older release never did it.
+  writeFileSync(join(root, ".hunch", "config.json"), '{ "firmness": "advisory", "future_key": 1 }\n');
+  const withoutGraph = (path: string): void => writeFileSync(path, readFileSync(path, "utf8").split("\n").filter((line) => !/^\.hunch\/(symbols|edges)\/$/.test(line) && !/hunch local index/.test(line)).join("\n"));
+  withoutGraph(join(root, ".gitignore"));
+  withoutGraph(join(root, ".git", "info", "exclude"));
   git(root, "add", "-A");
   git(root, "commit", "-q", "-m", "hunch: refresh index and correction reviews");
   assert.ok(git(root, "ls-files", ".hunch/symbols", ".hunch/edges").includes("index.json"));
@@ -143,7 +149,7 @@ test("quiet --apply keeps the graph committed while it holds reviewed relationsh
   assert.equal(config(root).index, undefined);
 });
 
-test("a first init starts quiet; a re-init of an existing repository changes neither setting", t => {
+test("a first init starts quiet; a re-init of an existing repository leaves its graph alone", t => {
   const fresh = repo(t);
   const r = hunch(fresh, "init", "--no-providers");
   assert.equal(r.status, 0, r.out);
@@ -154,9 +160,189 @@ test("a first init starts quiet; a re-init of an existing repository changes nei
 
   const old = legacyRepo(t);
   assert.equal(hunch(old, "init", "--no-providers").status, 0);
-  assert.equal(config(old).auto_commit, undefined);
   assert.equal(config(old).index, undefined);
   assert.notEqual(git(old, "ls-files", ".hunch/symbols"), "");
+});
+
+test("a re-init stops the separate commits a review gate refuses, unless somebody chose them", t => {
+  const old = legacyRepo(t);
+  const moved = hunch(old, "init", "--no-providers");
+  assert.equal(moved.status, 0, moved.out);
+  assert.equal(config(old).auto_commit, "next-commit");
+  assert.equal(config(old).future_key, 1, "the rest of the file is kept");
+  assert.match(moved.out, /changed: Hunch made a commit of its own.*Commit \.hunch\/config\.json/);
+  assert.doesNotMatch(hunch(old, "init", "--no-providers").out, /changed: Hunch made a commit/, "said once");
+
+  const chosen = legacyRepo(t);
+  writeFileSync(join(chosen, ".hunch", "config.json"), '{ "auto_commit": true }\n');
+  assert.equal(hunch(chosen, "init", "--no-providers").status, 0);
+  assert.equal(config(chosen).auto_commit, true);
+
+  for (const flag of ["--no-auto-commit", "--auto-commit", "--no-enforce"]) {
+    const kept = legacyRepo(t);
+    assert.equal(hunch(kept, "init", "--no-providers", flag).status, 0);
+    assert.equal(config(kept).auto_commit, undefined, flag);
+  }
+
+  // This machine's opt-in to commits on the default branch.
+  const optedIn = legacyRepo(t);
+  writeFileSync(join(optedIn, ".hunch", "local.json"), '{ "autoCommitDefaultBranch": true }\n');
+  assert.equal(hunch(optedIn, "init", "--no-providers").status, 0);
+  assert.equal(config(optedIn).auto_commit, undefined);
+});
+
+test("a re-init keeps the separate commits while a hook manager lacks the pre-commit lines", t => {
+  const root = legacyRepo(t);
+  mkdirSync(join(root, ".husky"));
+  const hook = join(root, ".husky", "pre-commit");
+  writeFileSync(hook, "#!/bin/sh\nnpm test\n", { mode: 0o755 });
+  git(root, "config", "core.hooksPath", ".husky");
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "--no-verify", "-m", "chore: husky");
+  const r = hunch(root, "init", "--no-providers");
+  assert.equal(r.status, 0, r.out);
+  assert.equal(readFileSync(hook, "utf8"), "#!/bin/sh\nnpm test\n", "a tracked hook is the team's");
+  assert.equal(config(root).auto_commit, undefined);
+  assert.doesNotMatch(r.out, /changed: Hunch made a commit|no commits of its own/);
+});
+
+test("memory that was waiting when a re-init moves the repository is on the held list", t => {
+  const root = legacyRepo(t);
+  mkdirSync(join(root, ".hunch", "decisions"), { recursive: true });
+  writeFileSync(join(root, ".hunch", "decisions", "dec_waiting.json"), JSON.stringify({ id: "dec_waiting", title: "Wait", status: "accepted" }) + "\n");
+  assert.equal(hunch(root, "init", "--no-providers").status, 0);
+  assert.equal(config(root).auto_commit, "next-commit");
+  assert.match(readFileSync(join(root, ".hunch-cache", "held-captures.json"), "utf8"), /dec_waiting/);
+});
+
+test("a commit the hook makes has the identity of the commit it follows", t => {
+  const root = legacyRepo(t);
+  writeFileSync(join(root, ".hunch", "config.json"), '{ "auto_commit": true }\n');
+  git(root, "commit", "-q", "-am", "choose separate commits");
+  git(root, "config", "user.name", "Machine");
+  git(root, "config", "user.email", "machine@example.com");
+  git(root, "checkout", "-q", "-b", "feat/x");
+  const bare: NodeJS.ProcessEnv = { ...env };
+  for (const key of ["GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"]) delete bare[key];
+  const change = (n: number): void => {
+    writeFileSync(join(root, "src", "a.ts"), `export function a() { return ${n}; }\nexport function limit${n}(keys: string[]) { return keys.slice(${n}); }\n`);
+    execFileSync("git", ["-C", root, "-c", "user.name=Session", "-c", "user.email=session@example.com", "commit", "-q", "-am", `feat(a): bound the keys at ${n}`, "-m", `Drop keys past ${n} so memory stays flat under load.`], { env: bare });
+  };
+  const sync = (extra: NodeJS.ProcessEnv = {}): string => {
+    const r = spawnSync(process.execPath, hunchCliArgs("sync", "HEAD", "--from-hook", "--quiet", "--commit"), { cwd: root, env: { ...bare, ...extra }, encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+    return git(root, "log", "-1", "--format=%s|%an <%ae>|%cn <%ce>");
+  };
+  const session = "Session <session@example.com>";
+  change(20);
+  assert.match(sync(), new RegExp(`^hunch: .*\\|${session}\\|${session}$`));
+  // An identity the environment names is still the one used.
+  change(30);
+  assert.match(sync({ GIT_COMMITTER_NAME: "Named", GIT_COMMITTER_EMAIL: "named@example.com" }), new RegExp(`^hunch: .*\\|${session}\\|Named <named@example.com>$`));
+});
+
+const GRAPH_LINES = /^\.hunch\/symbols\/\n\.hunch\/edges\/$/m;
+
+test("index keeps a graph git never had out of git, and the next clone has the same rule", t => {
+  const root = repo(t);
+  mkdirSync(join(root, ".hunch"));
+  writeFileSync(join(root, ".hunch", "config.json"), '{ "firmness": "advisory" }\n');
+  const r = hunch(root, "index");
+  assert.equal(r.status, 0, r.out);
+  assert.match(r.out, /Commit \.gitignore and \.hunch\/config\.json/);
+  assert.deepEqual(config(root), { firmness: "advisory", index: "local" });
+  assert.match(readFileSync(join(root, ".gitignore"), "utf8"), GRAPH_LINES);
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "set up");
+  assert.equal(git(root, "ls-files", ".hunch/symbols", ".hunch/edges"), "");
+
+  const clone = join(root, "..", `${basename(root)}-clone`);
+  t.after(() => cleanupDir(clone));
+  git(root, "clone", "-q", root, clone);
+  assert.match(git(clone, "check-ignore", "-v", ".hunch/symbols/index.json"), /^\.gitignore:/);
+  assert.equal(hunch(clone, "index").status, 0);
+  assert.equal(git(clone, "status", "--porcelain"), "");
+});
+
+test("index leaves the graph setting alone where the project already decided", t => {
+  const tracked = legacyRepo(t);
+  assert.equal(hunch(tracked, "index", "--no-auto-commit").status, 0);
+  assert.equal(config(tracked).index, undefined);
+  assert.doesNotMatch(readFileSync(join(tracked, ".gitignore"), "utf8"), GRAPH_LINES);
+
+  for (const rules of [
+    ".hunch/*\n!.hunch/config.json\n",
+    ".hunch/*\n!.hunch/symbols/\n!.hunch/edges/\n",
+    "!.hunch/symbols/\n!.hunch/edges/\n",
+    "symbols/\n!.hunch/symbols/\n!.hunch/edges/\n",
+    ".hunch/symbols/\n!.hunch/symbols/\n",
+  ]) {
+    const root = repo(t);
+    mkdirSync(join(root, ".hunch"));
+    writeFileSync(join(root, ".hunch", "config.json"), "{}\n");
+    writeFileSync(join(root, ".gitignore"), rules);
+    const r = hunch(root, "index", "--no-auto-commit");
+    assert.equal(r.status, 0, r.out);
+    assert.equal(config(root).index, undefined, rules);
+    assert.doesNotMatch(readFileSync(join(root, ".gitignore"), "utf8"), GRAPH_LINES, rules);
+  }
+});
+
+test("graphIgnore: a line that brings the graph back counts, one about another folder or overruled later does not", t => {
+  const root = repo(t);
+  mkdirSync(join(root, ".hunch"));
+  const says = (rules: string): string => { writeFileSync(join(root, ".gitignore"), rules); return graphIgnore(root); };
+  for (const rules of ["!/.hunch/symbols/\n", "!**/.hunch/edges\n", "!symbols/\n", "!.hunch/symbols/**\r\n"]) assert.equal(says(rules), "kept", rules);
+  for (const rules of ["!src/symbols/\n", "!/symbols/\n", "!other/.hunch/symbols/\n", "# !.hunch/symbols/\n"]) assert.equal(says(rules), "none", rules);
+  assert.equal(says("!.hunch/symbols/\n.hunch/symbols/\n.hunch/edges/\n"), "ignored");
+  says("");
+  writeFileSync(join(root, ".hunch", ".gitignore"), "!symbols/\n");
+  assert.equal(graphIgnore(root), "kept");
+});
+
+test("a local graph setting does not override the project's line that brings the graph back", t => {
+  for (const rules of [".hunch/*\n!.hunch/symbols/\n!.hunch/edges/\n", "!.hunch/symbols/\n!.hunch/edges/\n"]) {
+    const root = repo(t);
+    mkdirSync(join(root, ".hunch"));
+    writeFileSync(join(root, ".hunch", "config.json"), '{ "index": "local" }\n');
+    writeFileSync(join(root, ".gitignore"), rules);
+    ensureGitignore(root);
+    assert.doesNotMatch(readFileSync(join(root, ".gitignore"), "utf8"), GRAPH_LINES, rules);
+  }
+});
+
+test("index keeps an explicit graph setting, and a graph that only the default branch has", t => {
+  const chosen = repo(t);
+  mkdirSync(join(chosen, ".hunch"));
+  writeFileSync(join(chosen, ".hunch", "config.json"), '{ "index": "committed" }\n');
+  assert.equal(hunch(chosen, "index", "--no-auto-commit").status, 0);
+  assert.equal(config(chosen).index, "committed");
+
+  const root = repo(t);
+  git(root, "branch", "older");
+  mkdirSync(join(root, ".hunch", "symbols"), { recursive: true });
+  writeFileSync(join(root, ".hunch", "symbols", "index.json"), "[]\n");
+  git(root, "add", "-A", "-f");
+  git(root, "commit", "-q", "-m", "graph");
+  git(root, "checkout", "-q", "older");
+  mkdirSync(join(root, ".hunch"), { recursive: true });
+  writeFileSync(join(root, ".hunch", "config.json"), "{}\n");
+  assert.equal(hunch(root, "index", "--no-auto-commit").status, 0);
+  assert.equal(config(root).index, undefined);
+});
+
+test("a project that had the graph's lines only in this clone gets them in .gitignore on the next init", t => {
+  const root = repo(t);
+  mkdirSync(join(root, ".hunch"));
+  writeFileSync(join(root, ".hunch", "config.json"), '{ "index": "local" }\n');
+  writeFileSync(join(root, ".git", "info", "exclude"), ".hunch/symbols/\n.hunch/edges/\n");
+  assert.equal(graphIgnore(root), "clone");
+  ensureGitignore(root);
+  assert.equal(graphIgnore(root), "ignored");
+  const once = readFileSync(join(root, ".gitignore"), "utf8");
+  assert.match(once, GRAPH_LINES);
+  ensureGitignore(root);
+  assert.equal(readFileSync(join(root, ".gitignore"), "utf8"), once);
 });
 
 test("a first init without the pre-commit hook does not choose next-commit, which would strand records", t => {

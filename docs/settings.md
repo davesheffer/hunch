@@ -83,7 +83,7 @@ Whether and where Hunch makes commits of its own for memory. Hunch never pushes 
 
 | Value | Effect |
 | --- | --- |
-| `"next-commit"` | Hunch makes no commits. New memory goes along with your next commit. `hunch init` chooses this in a new project |
+| `"next-commit"` | Hunch makes no commits. New memory goes along with your next commit. `hunch init` chooses this in a new project, and in an existing one where this setting is left out |
 | `"milestones"` | One commit when a piece of work is finished, never on the default or a deployment branch |
 | `{ "milestones": ["main", "!release"] }` | The same, but allowed on `main` and never on `release` |
 | `{ "branches": ["dev"] }` | A commit after each save, only on these branches |
@@ -94,7 +94,7 @@ A misspelled name or value is refused: Hunch then makes no commits and says so. 
 
 ### `index`
 
-Where the map of your code is kept. `"local"` keeps it out of git, and each copy of the project makes its own. Left out, the map is committed with the memory. A new project gets `"local"`.
+Where the map of your code is kept. `"local"` keeps it out of git, and each copy of the project makes its own. A new project gets `"local"`. Left out, a map that git already tracks is still committed with the memory; a map that git doesn't have yet is kept out, and `hunch index` writes `"local"` here. Your own line in `.gitignore` that brings the map back, such as `!.hunch/symbols/`, is respected.
 
 ### `task_records`
 

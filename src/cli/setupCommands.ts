@@ -18,9 +18,9 @@ import { isGitRepo, logSince, revExists, isLinkedWorktree } from "../extractors/
 import { unconnectedTeam } from "../integrations/team.js";
 import { installPostCommitHook, installPreCommitHook, installPostMergeHook, installPostCheckoutHook, hookReport, preCommitFoldMissing, machineHooksLine, strictGuardSoftened, formatHookInstall, sharedHooksNote, type HookInstall } from "../integrations/hooks.js";
 import { ensureSharedOverlayPointer } from "../integrations/worktree.js";
-import { localIndexBlocker, makeIndexLocal, useNextCommit } from "../integrations/gitFootprint.js";
+import { GRAPH_KEPT_LOCAL, keepNewGraphLocal, localIndexBlocker, makeIndexLocal, useNextCommit } from "../integrations/gitFootprint.js";
 import { graphRetryHeld, noteGraphFailure } from "../core/graphStatus.js";
-import { stowWaiting } from "../integrations/sync.js";
+import { defaultBranchCommitsAllowed, recordHeldCaptures, stowWaiting } from "../integrations/sync.js";
 import { installMergeDriver } from "../integrations/mergeDriver.js";
 import { ensureGitignore, upgradeManagedGitignore, describeGitignoreUpgrade, memoryIgnoreRule, describeMemoryIgnoreRule } from "../integrations/gitignore.js";
 import { keepOutOfNpm, npmMemoryLine } from "../integrations/npmPackage.js";
@@ -32,7 +32,7 @@ import { writeMcpJson, writeSlashCommands, installClaudeHooks } from "../integra
 import { wantsServerHooks } from "../integrations/serverHooks.js";
 import { claudeAgentHookCommand } from "../integrations/hookLauncher.js";
 import { scaffoldProviders, detectAssistants, hasClaudeCode, PROVIDER_ASSISTANTS, refreshExistingGrounding, writeKeepingCounts } from "../integrations/providers.js";
-import { readAutoCommitPolicy, writeConfig, parseConfigText, FIRMNESS_LEVELS, isFirmness, type Firmness, memoryPolicyProblem } from "../core/config.js";
+import { autoCommitUnset, readAutoCommitPolicy, writeConfig, parseConfigText, FIRMNESS_LEVELS, isFirmness, type Firmness, memoryPolicyProblem } from "../core/config.js";
 import { reportActivity } from "../core/taskReport.js";
 import { listUnread, unreadLanguages } from "../extractors/unread.js";
 import { readManifest } from "../core/migrate.js";
@@ -168,7 +168,8 @@ export function registerSetupCommands(program: Command): void {
       }
       const cameBack = takeBackNo(root);
       // A repository Hunch has never touched starts out of the way: no commits of its own, no
-      // derived graph in git. An existing one keeps its behavior (`hunch quiet --apply`). A store some
+      // derived graph in git. An existing one keeps its graph (`hunch quiet --apply`), and its way of
+      // committing once somebody chose one (below). A store some
       // other command made, or an init that was interrupted, is not one.
       const firstInit = isGitRepo(root) && !initRanHere(root) && !memoryInGit(root);
       const usesClaude = hasClaudeCode(root); // before init writes .claude/ itself
@@ -208,7 +209,7 @@ export function registerSetupCommands(program: Command): void {
       if (firstInit && !localIndexBlocker(store)) {
         makeIndexLocal(root);
         say("  ✓ derived code graph kept out of git (every clone rebuilds it)");
-      }
+      } else if (!firstInit && keepNewGraphLocal(store, root)) say(`  ✓ ${GRAPH_KEPT_LOCAL}`);
       // A repo migrated to a private overlay by an older release: bring its private-only
       // block up to date (and stop publishing newly ignored memory dirs).
       for (const line of describeGitignoreUpgrade(upgradeManagedGitignore(root))) lines.push({ text: `  ✓ ${line}`, warn: line.includes("git index") });
@@ -359,9 +360,16 @@ export function registerSetupCommands(program: Command): void {
           awaited = !!p.snippet && preCommitFoldMissing(root);
           sayHook(formatHookInstall(root, "pre-commit constraint guard", p, ` (${strict ? "strict — fails only on a change that breaks a high-confidence blocking invariant" : "advisory — flags invariants in scope or blast radius"})`), `pre-commit guard (${strict ? "strict" : "advisory"})`);
         }
-        if (firstInit && readAutoCommitPolicy(paths.hunch).kind === "default") useNextCommit(root, awaited);
-        summary.commits = commitHabit(paths.hunch, hookCommit, syncToOverlay || store.unified, awaited);
+        const overlay = syncToOverlay || store.unified;
+        // Memory that is already in git, with nobody having chosen how it is committed: a commit of
+        // Hunch's own after each code commit is one no review covered, and a push gate refuses it.
+        // This machine's opt-in to commits on the default branch is a choice too.
+        const ownCommits = !firstInit && hookCommit && opts.autoCommit !== true && !overlay && memoryInGit(root) && !defaultBranchCommitsAllowed(paths.hunch);
+        const moved = (firstInit || ownCommits) && autoCommitUnset(paths) && useNextCommit(root, firstInit && awaited) && ownCommits; // its commits go on until the pre-commit lines are there
+        if (moved) recordHeldCaptures(paths.hunch); // what is waiting already goes along too
+        summary.commits = commitHabit(paths.hunch, hookCommit, overlay, awaited);
         say(`  ✓ ${summary.commits}`);
+        if (moved) console.log("  ↳ changed: Hunch made a commit of its own after yours until now. Commit .hunch/config.json so the whole team has this; `\"auto_commit\": true` there brings the separate commits back.");
         for (const line of machineHooksLine(root)) say(line);
       } else {
         say("  ⚠ not a git repo — skipped hooks, so nothing is learned from commits: run `git init`, then `hunch sync`");
@@ -536,6 +544,7 @@ export function registerSetupCommands(program: Command): void {
         installPostMergeHook(root, inv);
         installPostCheckoutHook(root, inv); // same upgrade path for the workspace-ledger hook
       }
+      if (!opts.publicOnly && keepNewGraphLocal(store, root)) console.log(GRAPH_KEPT_LOCAL);
       const res = indexRepo(store, root, { requireClean: true });
       const { counts } = store.reindex();
       try { learnStatedReasons(root, store.recs("decisions")); } catch { /* those drafts stay visible */ }

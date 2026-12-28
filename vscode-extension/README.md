@@ -69,8 +69,8 @@ file, and the 🧠 memory count that opens the Journey).
 
 ### How it stays trustworthy
 
-- Memory **auto-trusts** on capture (advisory immediately, in every assistant's context) — but
-  nothing gains *blocking* power without your explicit click, and blocking demands a P3 proof.
+- What a model drafts from a commit is saved as a **draft**, and becomes a decision only when you
+  accept it. Nothing gains *blocking* power without your explicit click, and blocking demands a P3 proof.
 - Renames **self-repair** the graph in the background as revertable timeline moves; anything
   ambiguous is simply left for drift detection rather than guessed.
 - The panel's spawn seam is **conformance-certified**: it returns byte-identical policy receipts

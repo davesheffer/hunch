@@ -862,7 +862,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           }
           const L: string[] = [];
           L.push(`🧠 Hunch orientation — ${decisions.length} decision(s) in the graph.`);
-          if (pendingReview > 0) L.push(`${pendingReview} legacy un-vouched draft(s) — adopt as advisory memory with \`hunch adopt-drafts\` (new captures auto-trust).`);
+          if (pendingReview > 0) L.push(`${pendingReview} captured draft(s) wait for a person: \`hunch review\`.`);
           if (actionableEsc.length) {
             L.push(`⚖ ${actionableEsc.length} open question(s) only the user can answer. Raise one when the work depends on it; none of them holds up other work: ${actionableEsc.map((e) => e.question).join(" · ")}`);
           }

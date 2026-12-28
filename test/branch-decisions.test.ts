@@ -106,7 +106,7 @@ test("a reverted commit's decision isn't current, until the revert is reverted",
   assert.equal(r.told(added.decision!.id)[0]!.status, "superseded");
   r.git("revert", "--no-edit", "HEAD");
   await r.capture(r.git("rev-parse", "HEAD"), "main");
-  assert.equal(r.told(added.decision!.id)[0]!.status, "accepted");
+  assert.equal(r.told(added.decision!.id)[0]!.status, "proposed");
   assert.equal(r.told(undone.decision!.id)[0]!.status, "superseded");
 });
 
@@ -159,7 +159,7 @@ test("work done in a worktree that is gone is still found in its squash merge", 
   // The commits were made in another worktree, whose log went with it.
   rmSync(join(r.root, ".git", "logs", "HEAD"));
   r.open((s) => settleLandings(s, r.root));
-  assert.deepEqual(r.told().map((d) => d.status), ["accepted", "accepted", "accepted"]);
+  assert.deepEqual(r.told().map((d) => d.status), ["proposed", "proposed", "accepted"]);
   assert.equal(currentForTopic(r.told(), "money")?.id, "dec_talk");
 });
 
@@ -181,7 +181,7 @@ test("a teammate who moves the record of the commit leaves the way to the rest o
     s.putWhereItLives("decisions", repairDecisionCommit(d, { rewrites: [{ id: d.id, from: d.commit!, to, how: "patch-id" } as never], records: [d.id] }));
     settleLandings(s, r.root);
   });
-  assert.deepEqual(r.told().map((d) => d.status), ["accepted", "accepted"]);
+  assert.deepEqual(r.told().map((d) => d.status), ["proposed", "accepted"]);
 });
 
 test("a revert made elsewhere and pulled counts, also of a merge or a pull request", async (t) => {
@@ -193,15 +193,15 @@ test("a revert made elsewhere and pulled counts, also of a merge or a pull reque
   const merged = (await r.capture(r.commit("queue"), "feature")).decision!.id;
   r.git("checkout", "-q", "main");
   r.git("merge", "-q", "--no-ff", "--no-edit", "feature");
-  assert.deepEqual([direct, squashed, merged].map(status), ["accepted", "accepted", "accepted"]);
+  assert.deepEqual([direct, squashed, merged].map(status), ["proposed", "proposed", "proposed"]);
   r.git("revert", "--no-edit", "-m", "1", "HEAD");
   r.git("commit", "-q", "--allow-empty", "-m", "Revert \"feat: add redis\" (#13)\n\nReverts acme/app#12");
-  assert.deepEqual([direct, squashed, merged].map(status), ["accepted", "superseded", "superseded"]);
+  assert.deepEqual([direct, squashed, merged].map(status), ["proposed", "superseded", "superseded"]);
   assert.match(r.told(merged)[0]!.title, /^\(its commit was reverted\) /);
   r.git("revert", "--no-edit", "HEAD~1");
-  assert.equal(status(merged), "accepted", "the revert was undone");
+  assert.equal(status(merged), "proposed", "the revert was undone");
   r.git("checkout", "-q", "HEAD~2");
-  assert.equal(status(squashed), "accepted", "not reverted at this commit");
+  assert.equal(status(squashed), "proposed", "not reverted at this commit");
 });
 
 test("an amended commit leaves one current decision", async (t) => {
@@ -212,7 +212,7 @@ test("an amended commit leaves one current decision", async (t) => {
   r.git("commit", "-q", "--amend", "-m", "feat: final version");
   const sha = r.git("rev-parse", "HEAD");
   const last = await r.capture(sha, "main");
-  assert.deepEqual(r.told().filter((d) => d.status === "accepted").map((d) => d.id).sort(), [last.decision!.id, "dec_linked"].sort());
+  assert.deepEqual(r.told().filter((d) => d.status !== "superseded").map((d) => d.id).sort(), [last.decision!.id, "dec_linked"].sort());
   assert.ok(sha.startsWith(r.told("dec_linked")[0]!.commit!), "a decision linked to the old commit follows it");
 });
 
@@ -224,7 +224,7 @@ test("an amend after a push replaces the pushed decision too, unless another bra
   r.git("update-ref", "refs/remotes/origin/feature", "HEAD"); // pushed
   r.git("commit", "-q", "--amend", "-m", "feat: pay, reworded");
   const second = await r.capture(r.git("rev-parse", "HEAD"), "feature");
-  assert.deepEqual([first, second].map((c) => r.told(c.decision!.id)[0]!.status), ["superseded", "accepted"]);
+  assert.deepEqual([first, second].map((c) => r.told(c.decision!.id)[0]!.status), ["superseded", "proposed"]);
   r.git("branch", "kept"); // somebody goes on from here
   r.git("commit", "-q", "--amend", "-m", "feat: pay, once more");
   await r.capture(r.git("rev-parse", "HEAD"), "feature");
@@ -245,7 +245,7 @@ test("a squash-merged branch keeps its decisions, adds none, and asks nobody", a
   assert.match(hook.stdout, /this commit is branch feature, squashed/);
   const all = r.told();
   assert.deepEqual(all.map((d) => d.id).sort(), [one.decision!.id, two.decision!.id].sort());
-  for (const d of all) { assert.equal(d.status, "accepted"); assert.ok(sha.startsWith(d.commit!)); }
+  for (const d of all) { assert.equal(d.status, "proposed"); assert.ok(sha.startsWith(d.commit!)); }
   const merge = spawnSync(process.execPath, hunchCliArgs("repair-provenance", "--from-hook", "--quiet", "--range", "HEAD~1..HEAD"), { cwd: r.root, env, encoding: "utf8" });
   assert.equal(merge.status, 0, merge.stderr);
   assert.deepEqual(readPendingRepairs(r.root), []);
@@ -279,7 +279,7 @@ test("a commit that a pull --rebase gave a new id keeps its one record", async (
   const sha = r.git("rev-parse", "HEAD");
   const again = await r.capture(sha, "main");
   assert.equal(again.decision!.id, first.decision!.id);
-  assert.deepEqual(r.told().map((d) => d.status), ["accepted"]);
+  assert.deepEqual(r.told().map((d) => d.status), ["proposed"]);
   assert.ok(sha.startsWith(r.told()[0]!.commit!), "and it names the commit that exists");
   // The same change made again on top of its own revert is new history, not a rebase.
   r.git("revert", "--no-edit", "HEAD");
@@ -304,7 +304,7 @@ for (const late of ["the author's record", "the merger's draft"]) test(`a squash
   else writeFileSync(file(own.id), authors);
   r.open((s) => settleLandings(s, r.root));
   const byId = new Map(r.told().map((d) => [d.id, d]));
-  assert.equal(byId.get(own.id)!.status, "accepted");
+  assert.equal(byId.get(own.id)!.status, "proposed");
   assert.equal(byId.get(draft.id)!.status, "superseded");
   assert.equal(byId.get(draft.id)!.superseded_by, own.id);
 });
@@ -322,7 +322,7 @@ test("a decision whose record came in with the squash is settled, not asked abou
   const run = spawnSync(process.execPath, hunchCliArgs("repair-provenance", "--from-hook", "--quiet", "--range", "HEAD~1..HEAD"), { cwd: r.root, env, encoding: "utf8" });
   assert.equal(run.status, 0, run.stderr);
   assert.deepEqual(readPendingRepairs(r.root), []);
-  assert.equal(r.told(one.decision!.id)[0]!.status, "accepted");
+  assert.equal(r.told(one.decision!.id)[0]!.status, "proposed");
   assert.equal(r.git("status", "--porcelain", "--untracked-files=no"), "", "a committed record is not touched");
 });
 

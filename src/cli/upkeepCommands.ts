@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { hunchPaths, findRoot } from "../core/paths.js";
+import { bringRuleFiles } from "../integrations/historyNews.js";
 import { notHereYet } from "./putInOrder.js";
 import { TOPIC_ADVICE, driftLines } from "../core/driftAdvice.js";
 import { HunchStore } from "../store/hunchStore.js";
@@ -15,7 +16,7 @@ import { EXIT_PERSON_REQUIRED, personTokenHome, initPersonToken } from "../core/
 import { NOT_CHECKED } from "../integrations/keepOut.js";
 import { renderImpact } from "../core/checkreport.js";
 import { withGraphNote } from "../core/graphStatus.js";
-import { inNextCommitMode, type MemoryHome } from "../integrations/sync.js";
+import { type MemoryHome } from "../integrations/sync.js";
 import { claudeImportsAgents, memoryKeptElsewhere, renderHunchSectionAs } from "../integrations/claudemd.js";
 import { classifyGroundingBlock, groundingVariant, describeGroundingFreshness } from "../core/groundingLag.js";
 import { mergeGroundingFile } from "../core/groundingMerge.js";
@@ -139,7 +140,7 @@ export function registerUpkeepCommands(program: Command): void {
   program
     .command("grounding")
     .description("Check that Hunch's note in the instruction files is up to date.")
-    .option("--refresh", "regenerate the existing grounding docs from the public store (what the post-merge hook and the release remedy run)")
+    .option("--refresh", "regenerate the existing grounding docs from the public store (run it by hand or in a release; from a git hook it leaves the docs alone)")
     .option("--force", "with --refresh: write even when that lowers the committed counts or replaces a block written by a newer Hunch template")
     .option("--json", "machine-readable verdicts")
     .option("--quiet", "print nothing on success")
@@ -152,12 +153,14 @@ export function registerUpkeepCommands(program: Command): void {
             const back = moveCameBack(store, root);
             if (back?.did) pumpMemoryHomes(store, root, ["private"], "hunch: take back what an older branch brought");
             for (const line of [back?.did, back?.needs]) if (line) console.log(`🧠 hunch: ${line}`);
+            bringRuleFiles(root, store); // git ignores these copies, so a merge may bring them up to date
           } finally { store.close(); }
         } catch { /* hunch sync tries again and says why */ }
       }
-      // next-commit (#729): a hook never rewrites grounding docs (the post-merge hook runs this
-      // with HUNCH_SYNC=1); a hand-typed `hunch grounding --refresh` still does.
-      if (opts.refresh && process.env.HUNCH_SYNC && inNextCommitMode(hunchPaths(root).hunch)) return;
+      // A hook never rewrites grounding docs: they are tracked, and a merge that leaves tracked files
+      // changed stops a merge queue. The post-merge hook, installed ones included, runs this with
+      // HUNCH_SYNC=1. A hand-typed `hunch grounding --refresh` catches up, and so does a commit Hunch makes itself.
+      if (opts.refresh && process.env.HUNCH_SYNC) return;
       if (opts.force && !opts.refresh) console.error("hunch grounding: --force only applies with --refresh; checking without re-rendering.");
       // PUBLIC-ONLY by construction, exactly as the release gate and the freshness test
       // read it: HUNCH_PRIVATE_DIR at an empty overlay beats .hunch/local.json and the
@@ -202,7 +205,7 @@ export function registerUpkeepCommands(program: Command): void {
           if (!opts.quiet && !failing.length) {
             const newer = verdicts.filter((v) => v.verdict.kind === "newer");
             console.log(lagging.length
-              ? `\n${lagging.length} doc(s) lag a merge — transient; the next capture commit or \`hunch grounding --refresh\` heals it.`
+              ? `\n${lagging.length} doc(s) lag a merge — not an error; \`hunch grounding --refresh\` brings them up to date.`
               : newer.length
                 ? `\n${newer.length} doc(s) written by a newer Hunch — kept as written; upgrade Hunch if a newer release exists, or run \`hunch grounding --refresh --force\` to re-render with this version (this replaces a newer teammate's block, so prefer upgrading when one exists).`
                 : "✓ grounding docs are fresh.");
@@ -465,7 +468,7 @@ export function registerUpkeepCommands(program: Command): void {
         for (const r of roadmap) console.log(`  • ${r.title}  (${r.id}${r.topic ? `, ${r.topic}` : ""}, since ${r.date})${r.unconfirmed ? `\n      ${unconfirmedRoadmapMarker(r, { private: !!store.getPrivateRec("decisions", r.id) })}` : ""}\n      ${r.note}`);
         const unlisted = opts.private ? 0 : store.recs("decisions").length - decisions.length;
         if (unlisted > 0) console.log(`\n  (${unlisted} private decision(s) not listed: hunch now --private)`);
-        if (pendingReview > 0) console.log(`\n  (${pendingReview} legacy un-vouched draft(s) — \`hunch adopt-drafts\` to auto-trust them as advisory)`);
+        if (pendingReview > 0) console.log(`\n  (${pendingReview} captured draft(s) wait for you: \`hunch review\`)`);
         // Task-record ranking: evaluated automatically on every task write; the kill rule applies itself.
         try {
           const ranking = resolveTaskRankingMode(store.publicRoot, store);

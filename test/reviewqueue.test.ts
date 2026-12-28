@@ -25,9 +25,8 @@ test("parseSynth: captures a verify=failed marker; absent/empty → {}", () => {
 });
 
 test("isReviewDraft: only an un-vouched proposed record counts; low confidence alone does NOT", () => {
-  // The auto-trust core: captured memory lands `accepted` and is trusted advisory —
-  // even at low confidence it is NEVER a review draft. Only a deliberate, un-vouched
-  // `proposed` entry awaits a human.
+  // A captured draft lands `proposed` and awaits a person. Once accepted it is no longer a
+  // draft, however low its confidence (records saved before 2.5.0 landed `accepted`).
   assert.equal(isReviewDraft({ ...D({ confidence: 0.1 }), status: "accepted" } as Decision), false, "low-confidence accepted memory is not a draft");
   assert.equal(isReviewDraft({ ...D({ confidence: 0.5, source: "llm_draft" }), status: "proposed" } as Decision), true, "un-vouched proposed → review draft");
   assert.equal(isReviewDraft({ ...D({ source: "llm_draft+human_confirmed" }), status: "proposed" } as Decision), false, "a human-vouched proposed record is roadmap intent, not a draft");

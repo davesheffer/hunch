@@ -1,4 +1,4 @@
-<!-- follows c79464150e48 -->
+<!-- follows ce2db74bc64c -->
 # הגדרות
 
 אפשר לעבוד עם Hunch בלי לשנות כאן כלום. ההגדרות נמצאות בארבעה מקומות:
@@ -84,7 +84,7 @@ hunch firmness off --here   # only for your copy, on this machine
 
 | ערך | מה קורה |
 | --- | --- |
-| `"next-commit"` | אין commits מצד Hunch. זיכרון חדש נכנס יחד עם ה-commit הבא שלכם. זה מה ש-`hunch init` בוחר בפרויקט חדש |
+| `"next-commit"` | אין commits מצד Hunch. זיכרון חדש נכנס יחד עם ה-commit הבא שלכם. זה מה ש-`hunch init` בוחר בפרויקט חדש, וגם בפרויקט קיים שבו ההגדרה הזאת לא מצוינת |
 | `"milestones"` | יש commit אחד כשחלק מהעבודה מסתיים, אף פעם לא על ה-branch של ברירת המחדל או על branch של deployment |
 | `{ "milestones": ["main", "!release"] }` | אותו דבר, אבל מותר על `main` ואף פעם לא על `release` |
 | `{ "branches": ["dev"] }` | יש commit אחרי כל שמירה, רק על ה-branches האלה |
@@ -95,7 +95,7 @@ hunch firmness off --here   # only for your copy, on this machine
 
 ### `index`
 
-איפה נשמרת מפת הקוד. הערך `"local"` משאיר אותה מחוץ ל-Git, וכל עותק של הפרויקט בונה מפה משלו. כשלא מציינים, המפה נכנסת ל-commit יחד עם הזיכרון. פרויקט חדש מקבל `"local"`.
+איפה נשמרת מפת הקוד. הערך `"local"` משאיר אותה מחוץ ל-Git, וכל עותק של הפרויקט בונה מפה משלו. פרויקט חדש מקבל `"local"`. כשלא מציינים, מפה ש-Git כבר עוקב אחריה ממשיכה להיכנס ל-commit יחד עם הזיכרון. מפה שעוד לא נמצאת ב-Git נשארת מחוץ לו, ו-`hunch index` כותב כאן `"local"`. שורה שלכם ב-`.gitignore` שמחזירה את המפה, למשל `!.hunch/symbols/`, נשמרת.
 
 ### `task_records`
 

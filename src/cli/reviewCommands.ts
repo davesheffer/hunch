@@ -342,7 +342,7 @@ export function registerReviewCommands(program: Command): void {
         if (opts.json) {
           console.log(JSON.stringify(reviewJson({ imported, ready, scrutiny, rules: draftRules, minGrounded }), null, 2));
         } else if (!ready.length && !scrutiny.length && !imported.length) {
-          console.log(`✓ No ${draftRules.length ? "decision " : ""}drafts awaiting review — captured memory auto-trusts (advisory) the moment it lands.`);
+          console.log(`✓ No ${draftRules.length ? "decision " : ""}drafts awaiting review.`);
         } else {
           if (imported.length) {
             const d = imported[0]!;
@@ -601,7 +601,7 @@ export function registerReviewCommands(program: Command): void {
           return;
         }
         if (!items.length) {
-          console.log("✓ Nothing needs your decision — memory is auto-trusted and self-consistent.");
+          console.log("✓ Nothing needs your decision: the memory does not contradict itself.");
           return;
         }
         // The headline's "nothing actionable, N shown for context" fallback is currently

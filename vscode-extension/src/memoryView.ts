@@ -12,7 +12,7 @@
  */
 import * as vscode from "vscode";
 import * as os from "node:os";
-import { runHunch, runHunchWithProgress, type CliResult } from "./cli.js";
+import { cliCommand, runHunch, runHunchWithProgress, type CliResult } from "./cli.js";
 import { featureFailure, featureQuery, groupText, headerText, isMemoryMove, parseMemoryFor, type FeatureGroup, type MemoryFor } from "./featureGroups.js";
 import { RootLoadFence } from "./rootBinding.js";
 
@@ -343,12 +343,23 @@ export async function syncNow(root: string, onDone: () => void): Promise<void> {
   if (res.ok) onDone();
 }
 
-/** Adopt drafts — auto-trust any legacy un-vouched drafts as advisory memory. */
+/** Adopt drafts — accept every waiting draft at once, as advice. Only a person may, so it
+ *  runs in a terminal, where the CLI lists the drafts and asks. A task rather than typed text:
+ *  VS Code quotes a CLI path with spaces for the shell in use, and says when it ended. */
 export async function adoptDrafts(root: string, onDone: () => void): Promise<void> {
-  const res = await runHunchWithProgress(root, ["adopt-drafts"], "Hunch: adopting drafts…");
-  if (res.ok) {
-    vscode.window.showInformationMessage(res.stdout.trim().split("\n").pop() || "Hunch: drafts adopted.");
-    onDone();
+  const folder = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(root)) ?? vscode.TaskScope.Workspace;
+  const command = new vscode.ShellExecution({ value: cliCommand(), quoting: vscode.ShellQuoting.Strong }, ["adopt-drafts"], { cwd: root });
+  const task = new vscode.Task({ type: "shell", task: "hunch adopt-drafts" }, folder, "adopt-drafts", "hunch", command);
+  task.presentationOptions = { reveal: vscode.TaskRevealKind.Always, focus: true, clear: true };
+  try {
+    const run = await vscode.tasks.executeTask(task);
+    const ended = vscode.tasks.onDidEndTask((e) => {
+      if (e.execution !== run) return;
+      ended.dispose();
+      onDone();
+    });
+  } catch (error) {
+    vscode.window.showErrorMessage(`Hunch: couldn't start adopt-drafts. ${error instanceof Error ? error.message : String(error)}`);
   }
 }
 

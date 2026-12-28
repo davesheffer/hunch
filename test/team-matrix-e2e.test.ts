@@ -567,6 +567,9 @@ test("team Matrix: three isolated clones share live memory, catch a bad branch, 
     assert.ok(remotePolicy.valid_to);
     assert.equal(remotePolicy.audit.at(-1)?.action, "retired");
     assert.equal(remotePolicy.audit.at(-1)?.actor, "human:matrix-architect");
+    // The server asks the remote again only a second after its last good pull, and a fast machine
+    // gets here sooner than that.
+    await new Promise((done) => setTimeout(done, 1_100));
     const teammateCard = await mcpJson<{ policy: { id: string; state: string } }>(
       developerClient,
       "hunch_policy_card",

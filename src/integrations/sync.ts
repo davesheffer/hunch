@@ -915,7 +915,7 @@ export function heldNotice(publicHunchDir: string): string {
 /** Opt back in to capture commits on the default branch: `autoCommitDefaultBranch: true`
  *  in the per-machine .hunch/local.json, or HUNCH_AUTO_COMMIT_DEFAULT_BRANCH=1. Applies
  *  only when .hunch/config.json sets no `auto_commit` branch list. */
-function defaultBranchCommitsAllowed(publicHunchDir: string): boolean {
+export function defaultBranchCommitsAllowed(publicHunchDir: string): boolean {
   if (process.env.HUNCH_AUTO_COMMIT_DEFAULT_BRANCH === "1") return true;
   try {
     const raw = readFileSync(join(publicHunchDir, "local.json"), "utf8");

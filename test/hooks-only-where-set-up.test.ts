@@ -254,14 +254,14 @@ test("a store another command made, or an interrupted init, still gets the quiet
     b.hunch(root, "init");
     const config = JSON.parse(readFileSync(join(root, ".hunch/config.json"), "utf8"));
     assert.deepEqual([config.firmness, config.auto_commit, config.index], ["firm", "next-commit", "local"]);
-    // A repository an older release set up keeps what it does.
+    // A repository an older release set up, where nobody chose: its memory joins the next commit, and its graph, which git does not hold, stays out of git.
     const old = b.repo("old");
     b.write(join(old, ".hunch/config.json"), '{"firmness":"advisory"}\n');
     b.write(join(old, "CLAUDE.md"), readFileSync(join(root, "CLAUDE.md"), "utf8"));
     b.git(old, "add", "-A"); b.git(old, "commit", "-qm", "hunch");
-    assert.match(b.hunch(old, "init").out, /auto-commit on, except on the default branch/);
+    assert.match(b.hunch(old, "init").out, /changed: Hunch made a commit of its own.*[\s\S]*memory rides your next commit/);
     const kept = JSON.parse(readFileSync(join(old, ".hunch/config.json"), "utf8"));
-    assert.deepEqual([kept.auto_commit, kept.index], [undefined, undefined]);
+    assert.deepEqual([kept.firmness, kept.auto_commit, kept.index], ["advisory", "next-commit", "local"]);
   } finally { b.cleanup(); }
 });
 

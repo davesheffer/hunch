@@ -1,4 +1,4 @@
-<!-- follows 9304bdcf3a68 -->
+<!-- follows d11c3b2414a4 -->
 # Git שקט
 
 הזיכרון נמצא ב-Git. העמוד הזה מסביר איך הוא מגיע לשם בלי למלא לכם את ההיסטוריה.
@@ -68,6 +68,8 @@ memory committed at this milestone (1 decisions); not pushed
 - הפקודה `hunch push` דוחפת את ה-branch שלכם, קוד וזיכרון. Hunch אף פעם לא דוחף את הקוד שלכם מעצמו.
 
 ## בעיות נפוצות
+
+**בדיקת review דוחה commit בשם `hunch: …`.** Hunch עשה את ה-commit הזה אחרי שלכם, ולכן אף אחד לא עבר עליו, ו-Hunch לא חותם על ה-commits שלו. מריצים שוב `hunch init`, או `hunch quiet --apply --style next-commit`, ועושים commit ל-`.hunch/config.json`. מכאן והלאה הזיכרון הוא חלק מה-commit שלכם, ועובר איתו review וחתימה. הגדרה שמישהו בחר נשארת כמו שהיא גם אחרי `hunch init`.
 
 **מופיע "goes along with your next commit".** זו הדרך הראשונה בפעולה. הכול תקין.
 

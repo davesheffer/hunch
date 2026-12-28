@@ -9,7 +9,7 @@ import { HunchStore } from "../src/store/hunchStore.js";
 import { hunchPaths } from "../src/core/paths.js";
 import { hashToken, initPersonToken, requirePerson, personTokenFile, takePersonToken, resetHeldPersonToken } from "../src/core/personGate.js";
 import { readProposalQueue, writeProposalQueue } from "../src/core/docRuleProposals.js";
-import type { Constraint } from "../src/core/types.js";
+import type { Constraint, Decision } from "../src/core/types.js";
 
 /** Person-only rule actions are enforced inside the CLI: a terminal confirmation or a registered person token. */
 
@@ -102,6 +102,41 @@ test("every gated command exits 4 without a person and changes nothing; a regist
     assert.equal(cleared.status, 0, cleared.out);
     const edited = hunch(f, person, "edit", "con_new", "--rationale", "r2");
     assert.equal(edited.status, 0, edited.out);
+  } finally { cleanupDir(f.sandbox); }
+});
+
+test("restore brings a captured draft back as accepted only for a person", () => {
+  const f = makeRepo();
+  try {
+    const store = new HunchStore(hunchPaths(f.root));
+    const dec = (id: string, source: string, extra: Partial<Decision> = {}): Decision => ({
+      id, title: id, status: "rejected", context: "", decision: "d", consequences: [], alternatives_rejected: [], rejected_tripwires: [],
+      related_components: [], related_files: [], supersedes: null, superseded_by: null, caused_by_bug: null, commit: "abc1234",
+      valid_from: "2026-01-01T00:00:00.000Z", valid_to: "2026-01-02T00:00:00.000Z", date: "2026-01-01T00:00:00.000Z",
+      provenance: { source, confidence: 0.6, evidence: [] }, ...extra,
+    } as Decision);
+    try {
+      for (const d of [dec("dec_dra", "llm_draft"), dec("dec_inf", "inferred"), dec("dec_old", "llm_draft", { status: "superseded" }), dec("dec_mine", "agent_recorded")]) store.json.put("decisions", d);
+      store.reindex();
+    } finally { store.close(); }
+    const file = (id: string): string => readFileSync(join(f.root, ".hunch", "decisions", `${id}.json`), "utf8");
+    const status = (id: string): string => (JSON.parse(file(id)) as Decision).status;
+    for (const args of [["dec_dra", "--status", "accepted"], ["dec_inf", "--status", "accepted"], ["dec_old"]]) {
+      const before = file(args[0]!);
+      const r = hunch(f, {}, "restore", ...args);
+      assert.equal(r.status, 4, `${args.join(" ")}:\n${r.out}`);
+      assert.match(r.stderr, /Only a person can/);
+      assert.equal(file(args[0]!), before, "nothing changed");
+    }
+    for (const [id, args, wanted] of [["dec_inf", [], "proposed"], ["dec_old", ["--status", "proposed"], "proposed"], ["dec_mine", ["--status", "accepted"], "accepted"]] as [string, string[], string][]) {
+      const r = hunch(f, {}, "restore", id, ...args);
+      assert.equal(r.status, 0, r.out);
+      assert.equal(status(id), wanted, id);
+    }
+    const person = hunch(f, personTokenEnv(join(f.sandbox, "person-home"), "tok-restore"), "restore", "dec_dra", "--status", "accepted");
+    assert.equal(person.status, 0, person.out);
+    const back = JSON.parse(file("dec_dra")) as Decision;
+    assert.deepEqual([back.status, back.provenance.source], ["accepted", "llm_draft+human_confirmed"]);
   } finally { cleanupDir(f.sandbox); }
 });
 

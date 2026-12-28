@@ -23,6 +23,7 @@ import { isOptedOut, OPT_OUT_FILE } from "./optout.js";
 import { SET_UP_HERE_SH } from "./setUpHere.js";
 import { HUNCH_NPX_PACKAGE_SPEC, HUNCH_PACKAGE_NAME } from "../core/version.js";
 import { eolLengthAt, normalizeEol } from "../core/eol.js";
+import { GIT_ASK_TIMEOUT_MS } from "./gitignore.js";
 
 /** In the Git folder: the records that went along with a commit of chosen files. */
 export const PARTIAL_FOLD = "hunch-partial-fold";
@@ -261,7 +262,7 @@ export function isInside(parent: string, child: string): boolean {
 }
 
 export function gitRun(args: string[], cwd: string): { status: number | null; stdout: string } {
-  const p = spawnSync("git", args, { cwd, encoding: "utf8", env: initiatorChildEnv(), stdio: ["ignore", "pipe", "ignore"] });
+  const p = spawnSync("git", args, { cwd, encoding: "utf8", timeout: GIT_ASK_TIMEOUT_MS, env: initiatorChildEnv(), stdio: ["ignore", "pipe", "ignore"] });
   return { status: p.status, stdout: (p.stdout ?? "").trim() };
 }
 
@@ -327,7 +328,9 @@ function resolveHookTarget(root: string, hookName: string, mark: string): HookTa
       const rel = relative(realish(top), realish(abs)).replace(/\\/g, "/") || ".";
       const tracked = gitRun(["ls-files", "--", rel], top).stdout !== "";
       // Not yet committed but not ignored either: the next `git add -A` would commit it.
-      const committable = tracked || gitRun(["check-ignore", "-q", "--", `${rel}/${hookName}`], top).status === 1;
+      // No answer (null: git was stopped) counts as committable, so no hook lands in a shared folder on a guess.
+      const ignored = gitRun(["check-ignore", "-q", "--", `${rel}/${hookName}`], top).status;
+      const committable = tracked || ignored === 1 || ignored === null;
       if (committable) {
         const legacy = basename(abs) === ".husky";
         return {
@@ -1069,7 +1072,9 @@ const ACTION_RANK: Record<HookInstall["action"], number> = { created: 3, appende
 const writes = (h: HookInstall): boolean => h.action !== "managed-elsewhere" && h.action !== "unreachable" && h.action !== "opted-out";
 
 /** Install the post-merge hook. It carries two independently managed blocks:
- *  - grounding: re-syncs committed grounding docs when a merge brought in memory.
+ *  - grounding: when a merge brought in memory, takes back what an older branch moved and
+ *    updates the local rule files. It leaves the committed grounding docs alone, so the
+ *    checkout stays clean after a merge.
  *    Guarded by HUNCH_SYNC, runs in the foreground, never fails the merge.
  *  - repair: detects a decision's commit provenance being orphaned by a
  *    squash-merge (including a fast-forward from `git pull`) and queues the match

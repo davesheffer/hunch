@@ -9,6 +9,7 @@ import { cleanupDir, isolatedCliEnv, tempDir } from "./fixtures.js";
 import { hunchCliArgs } from "./cli-invocation.js";
 import { HunchStore } from "../src/store/hunchStore.js";
 import { hunchPaths } from "../src/core/paths.js";
+import { elsewhere } from "../src/core/topics.js";
 import { installPostCommitHook, installPreCommitHook, installPostCheckoutHook } from "../src/integrations/hooks.js";
 import { flushCapture } from "../src/integrations/sync.js";
 import { settleLandings, unmergedTag } from "../src/extractors/landing.js";
@@ -70,7 +71,7 @@ function repo(t: { after: (f: () => void) => void }) {
     flushCapture(s, hunchPaths(root).hunch, false, "hunch: capture");
   });
   /** Decisions about a file that are told as in force. */
-  const live = (name: string): Decision[] => open((s) => s.told().filter((d) => d.related_files.includes(`src/${name}.ts`) && d.status === "accepted"));
+  const live = (name: string): Decision[] => open((s) => s.told().filter((d) => d.related_files.includes(`src/${name}.ts`) && d.status !== "superseded" && d.status !== "rejected" && !elsewhere(d)));
   const carried = (ref = "HEAD"): string[] => git("show", "--name-only", "--format=", ref).split("\n").filter((f) => f.startsWith(".hunch/"));
   return { base, root, env, git, open, change, commit, capture, work, said, found, live, carried };
 }

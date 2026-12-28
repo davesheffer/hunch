@@ -633,11 +633,45 @@ export function repoAuxiliarySource(
   return filesystemEntry(root, path, true).read();
 }
 
+/** The line-ending settings this checkout was made with, as `-c` arguments. `gitEnv`
+ * leaves out the system and global config, where Git for Windows sets core.autocrlf.
+ * Without it an unchanged CRLF file looks modified as soon as Git compares content. */
+function lineEndingArgs(root: string): string[] {
+  // The last entry wins. A bare key has no newline after its name, and Git reads it as true.
+  // `--type=bool` is no help: it fails on an `input` that a later level overrides.
+  const read = (key: string): string | null => {
+    try {
+      const last = execFileSync("git", ["-C", root, "config", "--null", "--get-regexp", `^${key.replace(".", "\\.")}$`], {
+        encoding: "utf8",
+        env: foreignRepoEnv(process.env),
+        stdio: ["ignore", "pipe", "ignore"],
+        timeout: 15_000,
+      }).split("\0").at(-2);
+      if (last === undefined) return null;
+      const newline = last.indexOf("\n");
+      return newline < 0 ? "true" : last.slice(newline + 1).toLowerCase();
+    } catch {
+      return null; // not set
+    }
+  };
+  const written = read("core.autocrlf");
+  const autocrlf = written === null ? null
+    : written === "input" ? "input"
+    : /^(?:true|yes|on|[-+]?0*[1-9]\d*[kmg]?)$/.test(written) ? "true"
+    : /^(?:false|no|off|[-+]?0+[kmg]?|)$/.test(written) ? "false"
+    : null;
+  const eol = read("core.eol");
+  return [
+    ...(autocrlf ? ["-c", `core.autocrlf=${autocrlf}`] : []),
+    ...(eol && /^(?:lf|crlf|native)$/.test(eol) ? ["-c", `core.eol=${eol}`] : []),
+  ];
+}
+
 export function dirtyIndexedCodePaths(root: string): string[] {
   if (!isGitRepository(root)) return [];
   const paths = [
     ...nulPaths(root, ["diff", "--cached", "--no-ext-diff", "--no-textconv", "--name-only", "--no-renames", "--diff-filter=ACDMRTUXB", "-z", "--"], true),
-    ...nulPaths(root, ["diff", "--no-ext-diff", "--no-textconv", "--name-only", "--no-renames", "--diff-filter=ACDMRTUXB", "-z", "--"], true),
+    ...nulPaths(root, [...lineEndingArgs(root), "diff", "--no-ext-diff", "--no-textconv", "--name-only", "--no-renames", "--diff-filter=ACDMRTUXB", "-z", "--"], true),
     ...nulPaths(root, ["ls-files", "--others", "--exclude-standard", "-z"], true),
   ];
   return [...new Set(paths.filter((item) => item.indexedCode).map((item) => item.path))].sort(compareCodeUnits);
@@ -658,7 +692,7 @@ export function assertCleanAuxiliarySources(root: string, paths: readonly string
   const selected = new Set(paths);
   const dirty = [
     ...nulPaths(root, ["diff", "--cached", "--no-ext-diff", "--name-only", "-z", "--", ...paths], true),
-    ...nulPaths(root, ["diff", "--no-ext-diff", "--name-only", "-z", "--", ...paths], true),
+    ...nulPaths(root, [...lineEndingArgs(root), "diff", "--no-ext-diff", "--name-only", "-z", "--", ...paths], true),
     ...nulPaths(root, ["ls-files", "--others", "--exclude-standard", "-z", "--", ...paths], true),
   ].map((entry) => entry.path).filter((path) => selected.has(path));
   const unique = [...new Set(dirty)].sort(compareCodeUnits);

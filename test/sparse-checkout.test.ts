@@ -19,7 +19,7 @@ function clones(t: Parameters<typeof tidyUp>[0]) {
   writeFileSync(join(up, "src/a.ts"), "export const a = 1;\n");
   writeFileSync(join(up, "README.md"), "# Up\n");
   assert.equal(hunch(up, "init", "--no-index", "--no-providers").status, 0);
-  writeFileSync(join(up, ".hunch/config.json"), JSON.stringify({ firmness: "strict", index: "local" }, null, 2) + "\n");
+  writeFileSync(join(up, ".hunch/config.json"), JSON.stringify({ firmness: "strict", index: "local", auto_commit: true }, null, 2) + "\n");
   assert.equal(hunch(up, "new", "constraint", "--text", "TEAMRULE keep it small", "--file", "src/a.ts").status, 0);
   git(up, "add", "-A"); git(up, "commit", "-qm", "all", "--no-verify");
   return { dir, git, hunch, up };

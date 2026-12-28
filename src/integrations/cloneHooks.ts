@@ -46,17 +46,26 @@ function programsOf(root: string): string[] {
 /** Whether this version never looked at this clone, or the hooks lost their Node or Hunch: one
  *  small file, for every session start. */
 export function cloneHooksPending(root: string): boolean {
-  if (process.env.HUNCH_BY_PLUGIN || carriedByPlugin() || process.env.CI) return false;
+  if (process.env.HUNCH_BY_PLUGIN || process.env.CI) return false;
   const common = checkoutCommonDir(root);
   if (!common || !branchHasHunch(root)) return false;
   const last = lookedWith(common);
   return last?.version !== HUNCH_VERSION || (Array.isArray(last.runs) && last.runs.some((f) => !existsSync(String(f))));
 }
 
-/** Both steps, where the project has assistant hooks of its own: the line to say, or "". */
+/** Both steps, where the project has assistant hooks of its own: the line to say, or "". The project's launcher can
+ *  run the plugin's copy (hookLauncher.ts): its hooks name the pinned download, until an installed copy looks. */
 export function cloneHooksLine(root: string, store: () => Overlay): string {
-  return cloneHooksPending(root) && hasAnyHooks(root) ? addCloneHooks(root, resolveInvocation().shell, store()) : "";
+  if (!cloneHooksPending(root) || !hasAnyHooks(root)) return "";
+  const carried = carriedByPlugin();
+  // That copy only adds what is missing: hooks that are there may run an installed copy already.
+  if (carried && (lookedWith(checkoutCommonDir(root)!) || anyThere(hookReport(root)))) return "";
+  const line = addCloneHooks(root, resolveInvocation().shell, store());
+  if (carried) lookAgain(root);
+  return line;
 }
+
+const anyThere = (had: ReturnType<typeof hookReport>): boolean => [had.postCommit, had.preCommit, had.postMerge, had.postCheckout].some((h) => h.state !== "missing");
 
 type Overlay = Pick<HunchStore, "privateDir" | "autoCommit" | "mode">;
 
@@ -69,7 +78,7 @@ export function addCloneHooks(root: string, invocation: string, store: Overlay):
     // Noted before anything is written: a failure is not repeated at every session.
     note(common);
     // Any trace of them means that somebody set this clone up, and chose.
-    if (before !== null || [had.postCommit, had.preCommit, had.postMerge, had.postCheckout].some((h) => h.state !== "missing")) {
+    if (before !== null || anyThere(had)) {
       refreshGitHooks(root, invocation);
       note(common, programsOf(root));
       return "";

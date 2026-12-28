@@ -99,7 +99,7 @@ import { sourceGraphSnapshot } from "../constitution/evaluator.js";
 import { KEEP_OUT, overlayNote, showsOverlayMemory } from "../integrations/keepOut.js";
 import { renderMarkdown, reportIsClean, renderImpact, verdict } from "../core/checkreport.js";
 import { nowData, wikiStatus, publicHome, readWikiManifestAt } from "../wiki/wiki.js";
-import { HUNCH_VERSION } from "../core/version.js";
+import { carriedByPlugin, HUNCH_VERSION } from "../core/version.js";
 import { assertCompleteRepoScan, scanRepo } from "../extractors/indexer.js";
 import type { Constraint, Decision, Finding, Symbol } from "../core/types.js";
 import { unmergedTag } from "../extractors/landing.js";
@@ -240,8 +240,9 @@ const overlayLabel = (store: HunchStore): string => store.unified
 const flushNote = (flush: "pushed" | "committed" | "held" | null, home: "public" | "private", store: HunchStore, root: string): string => {
   const { mode, privateDir } = store;
   // A fresh clone has no Git hooks, and this may be the first anybody hears of it: a host without
-  // session hooks, or one whose hooks are not trusted yet.
-  const added = flush === "held" ? cloneHooksLine(root, () => store) : "";
+  // session hooks, or one whose hooks are not trusted yet. The plugin's server adds none: it
+  // serves every project, and which Hunch runs in this one is the project's choice.
+  const added = flush === "held" && !carriedByPlugin() ? cloneHooksLine(root, () => store) : "";
   return flush === "held" ? ` (${heldNotice(hunchPaths(root).hunch)})${added ? ` ${added}` : ""}`
   : flush === "pushed" ? ` (committed + pushed to the ${mode === "shared" ? "shared team store" : "private repo"})`
     : flush === "committed"
@@ -2297,7 +2298,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       if (roadmap.length > shownRoadmap.length) L.push(`  +${roadmap.length - shownRoadmap.length} more — hunch_now(roadmap_limit) or hunch now`);
       const unlisted = store.memoryOverlayDir ? 0 : store.recs("decisions").length - decisions.length;
       if (unlisted > 0) L.push("", `${unlisted} private decision(s) not listed: \`hunch now --private\` in a terminal shows them.`);
-      if (pendingReview > 0) L.push("", `${pendingReview} legacy un-vouched draft(s) — \`hunch adopt-drafts\` auto-trusts them as advisory (new captures land trusted automatically).`);
+      if (pendingReview > 0) L.push("", `${pendingReview} captured draft(s) wait for a person: \`hunch review\`.`);
       // Workspace ledger, from stored records only (same store as the rest
       // of this view; no git, so the hot view stays fast). Machine labels are user-chosen
       // and the default is anonymous, so the line is publishable by construction.
@@ -2371,7 +2372,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   );
 
   // -- hunch_escalations (the inline "ask the human" surface) -----------------
-  // Captured memory auto-trusts; this returns ONLY what the graph can't resolve
+  // Drafts wait in `hunch review`; this returns ONLY what the graph can't resolve
   // itself, framed as questions to raise in conversation: topic conflicts, plus the
   // Constitution's human moments (a candidate awaiting review, a proposed policy
   // whose activation is a human call — §59.5.3). Public store only — same
@@ -2398,7 +2399,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       try {
         items.push(...policyEscalations(new ConstitutionService(store, root).list({ publicOnly: true }).map((p) => ({ ...p, last_action: p.audit.at(-1)?.action ?? null }))));
       } catch { /* constitution unavailable — memory escalations still surface */ }
-      if (!items.length) return ok("✓ Nothing needs a human decision — memory is auto-trusted and self-consistent.");
+      if (!items.length) return ok("✓ Nothing needs a human decision: the memory does not contradict itself.");
       // Only actionable entries are questions to raise; non-actionable followers still
       // appear below for transparency (#61).
       const L: string[] = [escalationHeadline(items, "mcp"), ""];

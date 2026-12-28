@@ -28,7 +28,7 @@ import { branchHasHunch } from "../integrations/setUpHere.js";
 import { refreshLocalIndex } from "../integrations/gitFootprint.js";
 import { sharedRemoteFor, holdsOnDefaultBranch, heldNotice, inNextCommitMode, recordHeldCaptures, reconcileHeldCaptures, stowWaiting } from "../integrations/sync.js";
 import { installMergeDriver } from "../integrations/mergeDriver.js";
-import { ensureGitignore, ignoreHunchMemory, publishHunchMemory, HUNCH_MEMORY_DIRS, upgradeManagedGitignore, describeGitignoreUpgrade } from "../integrations/gitignore.js";
+import { GIT_ASK_TIMEOUT_MS, ensureGitignore, ignoreHunchMemory, publishHunchMemory, HUNCH_MEMORY_DIRS, upgradeManagedGitignore, describeGitignoreUpgrade } from "../integrations/gitignore.js";
 import { replacedHistoryNote } from "../integrations/replacedHistory.js";
 import { regenerateGrounding, refreshExistingGrounding, refreshCommittableGrounding } from "../integrations/providers.js";
 import { refreshGroundingAfterMove } from "../integrations/movedRecords.js";
@@ -414,7 +414,7 @@ function overlayUnfit(root: string, hunchDir: string, named: string | undefined)
   if (existsSync(around) && isGitRepoRoot(around) && around !== code) return null;
   if (holds(around, code)) return `${around} holds this code repository, so it can't become the memory's own Git repository. ${elsewhere}`;
   if (holds(code, around) && basename(around) !== ".hunch-private"
-    && spawnSync("git", ["-C", root, "check-ignore", "-q", "--", around], { stdio: "ignore", env: foreignRepoEnv(process.env) }).status !== 0) {
+    && spawnSync("git", ["-C", root, "check-ignore", "-q", "--", around], { stdio: "ignore", env: foreignRepoEnv(process.env), timeout: GIT_ASK_TIMEOUT_MS }).status !== 0) {
     return `${around} is inside this code repository and Git does not ignore it, so memory saved there would be published with the code. ${elsewhere}`;
   }
   // A folder named by the person becomes the repository; one they did not name must be empty.
@@ -1036,7 +1036,7 @@ export function registerSyncCommands(program: Command): void {
               publicCapture
                 ? captureMessage(writtenPublic)
                 : repairedBindings ? `hunch: repair ${repairedBindings} binding(s) after rename` : findingsSettled ? "hunch: settle what a commit fixed" : "hunch: note where branch work went",
-              { push: false, alsoStage: groundingToStage },
+              { push: false, alsoStage: groundingToStage, identityOf: opts.fromHook ? target || undefined : undefined },
             )
           : null;
         const privateResult = privateNeedsFlush && store.privateDir

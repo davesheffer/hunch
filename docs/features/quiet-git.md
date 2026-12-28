@@ -68,6 +68,8 @@ With a [shared memory](team.md), records don't touch your code repository at all
 
 ## Common problems
 
+**A review check refuses a `hunch: …` commit.** Hunch made that commit after yours, so nobody reviewed it, and Hunch doesn't sign its commits. Run `hunch init` again, or `hunch quiet --apply --style next-commit`, and commit `.hunch/config.json`. From then on memory is part of your own commit, reviewed and signed with it. `hunch init` leaves a setting that somebody chose as it is.
+
 **"goes along with your next commit".** This is the first way at work. Nothing is wrong.
 
 **".hunch/… was changed after Hunch saved it".** You or a program changed the record between saving and committing. It goes along with the commit after this one. There is nothing to do.

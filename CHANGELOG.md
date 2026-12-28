@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.5.0 — unreleased
+
+- **What Hunch drafts from a commit is saved as a draft.** Until now it was saved as `accepted`, though nobody had read it, so a later `git add -A` committed a guess as if the team had decided it. Now it is saved as `proposed`. Your assistant still sees it, marked as a draft, and it blocks nothing. It becomes a decision when you accept it with `hunch review --accept <id>`, or when your assistant records the decision itself, as it could before.
+- `hunch adopt-drafts` accepts all waiting drafts at once. It now shows them and asks you first, and needs a person's yes like `hunch review --accept`. The VS Code extension opens it in a terminal for the same reason.
+- Drafts that were saved as `accepted` before 2.5.0 stay as they are. A change you cherry-pick brings its drafted decision along as a draft.
+- **The code graph stays out of git.** `.hunch/symbols/` and `.hunch/edges/` are rebuilt from your code and can run to megabytes. When git doesn't have them yet, `hunch index` now adds them to the committed `.gitignore`, so no clone or branch commits them by accident. A project that already commits its graph is left as it is; `hunch quiet --apply` takes it out.
+- **Memory works with review checks.** A project from before `next-commit` got a separate `hunch: …` commit after each of yours, which a review check refuses because nobody reviewed it. When you run `hunch init` again in such a project, new memory goes along with your next commit instead, reviewed and signed with it. Commit `.hunch/config.json` so your team has it too. `"auto_commit": true` keeps the separate commits, and any other choice you made stays. If your hook manager doesn't have Hunch's pre-commit lines yet, nothing changes until you add them and run `hunch init` again.
+- A separate commit that Hunch makes after yours now has your commit's name and email, not the computer's. Hunch still doesn't sign it, so where commits must be verified, use `next-commit`.
+- **A merge leaves the instruction files alone.** When a merge brought in memory, Hunch updated the numbers in `CLAUDE.md`, `AGENTS.md` and the like right after it. That left changed files behind and stopped merge queues. They now catch up when you run `hunch grounding --refresh`, or with the next commit that Hunch makes itself. With `next-commit` Hunch makes none, so there it is only the command. Hooks that are already installed follow this too.
+- **The numbers in the instruction files say when they were counted.** `CLAUDE.md` and the like could say that the memory holds 26 decisions in a checkout that had none. They now say what the memory held when the file was last written.
+- **The first session on a new machine starts without waiting for a download.** When the Hunch plugin is installed and has the same version as the project, the project's hooks start from the plugin's own copy. That first session also adds Hunch's Git hooks to the new copy of the project. `hunch update` writes the new `.claude/hunch-hook-launch.cjs`; commit it with the rest.
+- **Smaller fixes from the 2.4.1 security review.** In a project inside a larger repository, Hunch now notices an ignore rule in the outer `.gitignore` that keeps its memory out of git. A warning about such a rule no longer repeats folder names from the repository. A git command that hangs no longer holds up these checks, and `hunch serve init` ignores two more kinds of lock file.
+- **`hunch index` works in a clean checkout on Windows.** It could refuse files you had not changed, because it didn't see the line-ending setting that Git for Windows keeps outside the repository (#771). It also understands the other common ways to write that setting, such as `yes`, `on` or `1` (#773).
+- **Only a person can bring a removed draft back as accepted.** When `hunch restore <id>` would make a draft that nobody confirmed an accepted decision, it now asks for a person, as `hunch review --accept` does, and puts their signature on it. Without a person, `--status proposed` still brings it back as a draft.
+
 ## 2.4.2 — 2026-12-27
 
 The plugin follows the rules of Claude's plugin directory.

@@ -96,7 +96,7 @@ export type GroundingFreshness =
   /** Byte-identical managed block. */
   | { kind: "fresh" }
   /** Only the counts sentence differs and no append-only count is ahead of the
-   *  store: records merged in behind the doc. Heals on the next capture or
+   *  store: records merged in behind the doc. Caught up by a commit Hunch makes or
    *  `hunch grounding --refresh`; never a release blocker. */
   | { kind: "lagging"; committed: GroundingCounts; generated: GroundingCounts; behind: string[] }
   /** An append-only count in the committed doc exceeds the store: the doc knows a
@@ -148,7 +148,7 @@ export function describeGroundingFreshness(doc: string, verdict: GroundingFreshn
     case "fresh":
       return `${doc}: fresh`;
     case "lagging":
-      return `${doc}: counts lag the store (${delta(verdict.committed, verdict.generated, verdict.behind)}) — records merged in behind the doc; heals on the next capture or \`hunch grounding --refresh\``;
+      return `${doc}: counts lag the store (${delta(verdict.committed, verdict.generated, verdict.behind)}) — records merged in behind the doc; \`hunch grounding --refresh\` brings it up to date`;
     case "ahead":
       // A newer Hunch may have written records this version skips as unreadable, and a
       // plain refresh keeps a newer block's prose: only an upgrade or --force settles it.

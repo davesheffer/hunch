@@ -1,10 +1,11 @@
 import { cleanupDir } from "./fixtures.js";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { test } from "node:test";
+import { dirtyIndexedCodePaths } from "../src/extractors/repoSource.js";
 
 const PROJECT_ROOT = process.cwd();
 const TSX = join(PROJECT_ROOT, "node_modules/tsx/dist/cli.mjs");
@@ -148,3 +149,48 @@ for (const start of ["unborn-git", "non-git-then-git"] as const) {
     }
   });
 }
+
+test("an unchanged CRLF checkout is clean when core.autocrlf comes from the user's own config", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "hunch-index-autocrlf-"));
+  const previous = process.env.GIT_CONFIG_GLOBAL;
+  t.after(() => {
+    if (previous === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+    else process.env.GIT_CONFIG_GLOBAL = previous;
+    cleanupDir(dir);
+  });
+  const root = join(dir, "repo");
+  mkdirSync(root);
+  git(root, "init", "-q");
+  configureGit(root);
+  const file = join(root, "a.ts");
+  writeFileSync(file, "export const a = 1;\n");
+  git(root, "add", "a.ts");
+  git(root, "commit", "-qm", "init");
+
+  // The checkout Git for Windows makes: LF in Git, CRLF on disk, the setting outside the repository.
+  process.env.GIT_CONFIG_GLOBAL = join(dir, "gitconfig");
+  writeFileSync(process.env.GIT_CONFIG_GLOBAL, "[core]\n\tautocrlf = true\n");
+  writeFileSync(file, "export const a = 1;\r\n");
+  utimesSync(file, new Date(), new Date(Date.now() + 5_000));
+  assert.equal(git(root, "diff", "--name-only"), "");
+  utimesSync(file, new Date(), new Date(Date.now() + 10_000));
+  assert.deepEqual(dirtyIndexedCodePaths(root), []);
+  // Every way Git lets you write it.
+  for (const line of ["autocrlf = yes", "autocrlf = On", "autocrlf = 1", "autocrlf", "autocrlf = input"]) {
+    writeFileSync(process.env.GIT_CONFIG_GLOBAL, `[core]\n\t${line}\n`);
+    assert.deepEqual(dirtyIndexedCodePaths(root), [], line);
+  }
+  // The last one wins, whatever an earlier level says.
+  for (const lines of ["autocrlf = input\n\tautocrlf = yes", "autocrlf = input\n\tautocrlf", "autocrlf = false\n\tautocrlf = 1"]) {
+    writeFileSync(process.env.GIT_CONFIG_GLOBAL, `[core]\n\t${lines}\n`);
+    assert.deepEqual(dirtyIndexedCodePaths(root), [], lines);
+  }
+  for (const line of ["autocrlf = no", "autocrlf =", "autocrlf = 0", "autocrlf = input\n\tautocrlf = off"]) {
+    writeFileSync(process.env.GIT_CONFIG_GLOBAL, `[core]\n\t${line}\n`);
+    assert.deepEqual(dirtyIndexedCodePaths(root), ["a.ts"], line);
+  }
+  writeFileSync(process.env.GIT_CONFIG_GLOBAL, "[core]\n\tautocrlf = true\n");
+
+  writeFileSync(file, "export const a = 2;\r\n");
+  assert.deepEqual(dirtyIndexedCodePaths(root), ["a.ts"], "a real edit still counts");
+});
