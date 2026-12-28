@@ -8,6 +8,7 @@ export const changelogLocales = {
       footer: "© Hunch — תיעוד משותף לסוכני AI.", home: "בית", githubReleases: "גרסאות ב-GitHub"
     },
     titles: [
+      "מה ש-Hunch כותב לבד לא מפריע לכם עד שתאשרו",
       "התוסף עומד בכללי ספריית התוספים של Claude",
       "כש-git משאיר את הזיכרון מאחור, Hunch אומר למה",
       "מהיר יותר, קצר יותר, וגם לצוותים",
@@ -134,6 +135,7 @@ export const changelogLocales = {
       footer: "© Hunch — общие записи для ИИ-агентов.", home: "Главная", githubReleases: "Релизы на GitHub"
     },
     titles: [
+      "То, что Hunch пишет сам, не мешает вам, пока вы не скажете «да»",
       "Плагин соответствует правилам каталога плагинов Claude",
       "Если git оставляет память позади, Hunch скажет почему",
       "Быстрее, короче и для команд",
@@ -260,6 +262,7 @@ export const changelogLocales = {
       footer: "© Hunch — سجل مشترك لوكلاء الذكاء الاصطناعي.", home: "الرئيسية", githubReleases: "الإصدارات على GitHub"
     },
     titles: [
+      "ما يكتبه Hunch من تلقاء نفسه لا يعترض طريقك حتى توافق",
       "الإضافة تلتزم بقواعد دليل إضافات Claude",
       "حين يترك git الذاكرة خلفه، يخبرك Hunch بالسبب",
       "أسرع وأقصر وللفِرق أيضًا",
@@ -386,6 +389,7 @@ export const changelogLocales = {
       footer: "© Hunch — un registro compartido para agentes de IA.", home: "Inicio", githubReleases: "Versiones en GitHub"
     },
     titles: [
+      "Lo que Hunch escribe por su cuenta no estorba hasta que digas que sí",
       "El plugin cumple las reglas del directorio de plugins de Claude",
       "Si git deja la memoria atrás, Hunch dice por qué",
       "Más rápido, más breve y para equipos",
