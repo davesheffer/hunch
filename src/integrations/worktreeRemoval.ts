@@ -127,7 +127,7 @@ function hidden(worktree: string, home: string): { links: string[]; repositories
   const walk = (dir: string): void => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const path = join(dir, entry.name);
-      if (dir !== worktree && entry.name === ".git") repositories.push(relative(worktree, dir).split(sep).join("/"));
+      if (dir !== worktree && entry.name.toLowerCase() === ".git") repositories.push(relative(worktree, dir).split(sep).join("/"));
       else if (entry.isDirectory()) { if (path !== join(worktree, ".git")) walk(path); }
       else if (entry.isSymbolicLink() && dir !== worktree) {
         try { if (statSync(path).isDirectory() && !within(realpathSync.native(path), top)) out.push(path); } catch { /* it points at nothing */ }
@@ -194,9 +194,12 @@ function look(root: string, path: string): RemovalPlan {
   const untracked = nul(git(worktree, "ls-files", "--others", "--exclude-standard", "-z", "--"));
   const others = untracked.filter((f) => inHunch(f) === null && !isCache(f));
   if (others.length) refusals.push(`${others.length} file(s) were never committed: ${some(others)}`);
+  /** Folders git lists as one entry and doesn't look into: repositories. */
+  const named = new Set<string>();
   const loose = (file: string, isIgnored: boolean): void => {
     const rel = inHunch(file)!;
-    if (file.endsWith("/") || records.some((r) => r.path === file)) return; // a repository: see `hidden`; or told as a change
+    if (file.endsWith("/")) { named.add(file.slice(0, -1)); return; }
+    if (records.some((r) => r.path === file)) return; // told as a change
     if (!rebuilt(rel, rel === "edges/index.json" ? read(file) ?? null : null)) add(file, "new", isIgnored);
     else if (!isIgnored) derived.push(file);
   };
@@ -204,12 +207,13 @@ function look(root: string, path: string): RemovalPlan {
   for (const file of nul(git(worktree, "ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--"))) {
     if (file.split("/").includes(".hunch-private")) { if (!refusals.some((r) => r.includes(".hunch-private"))) refusals.push(`it holds a memory of its own, ${file.slice(0, file.indexOf(".hunch-private") + 14)}. Move that folder out first`); }
     else if (inHunch(file) !== null) loose(file, true);
-    else if (file.endsWith("/")) continue; // a repository: see `hidden`
+    else if (file.endsWith("/")) named.add(file.slice(0, -1));
     else if (inNodeModules(file)) installed.push(file);
     else if (!isCache(file)) ignored.push(file);
   }
   const { links, repositories } = hidden(worktree, home);
-  for (const dir of repositories) if (!dir.split("/").includes(".hunch-private")) refusals.push(`${dir} is a Git repository of its own, or another worktree. Move it out or remove it first`);
+  // What either of the two finds counts, so that nothing falls between them.
+  for (const dir of new Set([...repositories, ...named])) if (!dir.split("/").includes(".hunch-private")) refusals.push(`${dir} is a Git repository of its own, or another worktree. Move it out or remove it first`);
   for (const link of links) refusals.push(`${relative(worktree, link)} is a link to a folder outside it, and git can delete what is behind it. Remove the link first: ${unlinkHint(link)}`);
   records.sort((a, b) => (a.path < b.path ? -1 : 1));
   return { root, worktree, home, branch, at, refusals, records, derived, ignored: ignored.sort(), installed: installed.sort() };

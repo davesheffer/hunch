@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { cleanupDir, tempDir } from "./fixtures.js";
@@ -159,6 +159,20 @@ for (const at of ["dist/other", "node_modules/mine", "node_modules/a/deep/mine"]
     r.put(NEW, "inner\n", dir);
     assert.match(r.remove()!, /a Git repository of its own/);
     assert.equal(r.text(NEW, dir), "inner\n");
+  });
+}
+
+for (const at of ["dist/other", ".hunch/other", "node_modules/other"]) {
+  test(`a repository whose .git is spelled .GIT, in the ignored ${at}, keeps the worktree`, (t) => {
+    const r = repo(t), dir = join(r.wt, at);
+    if (!existsSync(join(r.wt, "CLAUDE.MD"))) return t.skip("this disk tells the two names apart, and git sees no repository");
+    writeFileSync(join(r.root, ".git", "info", "exclude"), "dist/\n.hunch/other/\n");
+    r.put("work.txt", "mine\n", dir);
+    r.git(dir, "init", "-q");
+    renameSync(join(dir, ".git"), join(dir, ".was"));
+    renameSync(join(dir, ".was"), join(dir, ".GIT"));
+    assert.match(r.remove() ?? "removed", /a Git repository of its own/);
+    assert.equal(r.text("work.txt", dir), "mine\n");
   });
 }
 

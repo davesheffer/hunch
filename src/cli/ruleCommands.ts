@@ -187,7 +187,10 @@ function parseStatsSince(value: string): { ms: number; label: string } {
 /** `hunch adopt-drafts --undo`: accepted decisions that only a capture wrote wait for a person again. */
 async function undoAdoption(store: HunchStore, root: string, opts: { dryRun?: boolean; private?: boolean; only?: string[]; keep?: string[] }): Promise<void> {
   const all = opts.private ? store.allRecs("decisions") : store.json.loadAll("decisions");
-  const byHand = changedInHistory([hunchPaths(root).root, opts.private ? store.privateDir : ""].filter(Boolean).map((dir) => ownSubjects(dir!)).join("\n"));
+  let subjects: string;
+  try { subjects = [hunchPaths(root).root, opts.private ? store.privateDir : ""].filter(Boolean).map((dir) => ownSubjects(dir!)).join("\n"); }
+  catch { return fail("git could not say which decisions somebody changed by hand, so nothing was changed. Run it again."); }
+  const byHand = changedInHistory(subjects);
   const mayGo = (d: Decision): boolean => mayGoBackToDraft(d, replaces, byHand);
   const replaces = replacers(all), byId = new Map(all.map((d) => [d.id, d]));
   const unknown = [...opts.only ?? [], ...opts.keep ?? []].filter((id) => !byId.has(id));
