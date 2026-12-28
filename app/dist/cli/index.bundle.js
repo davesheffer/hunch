@@ -8,23 +8,23 @@ import {
   stateHomeFor,
   verifyReplay,
   withWriteLock
-} from "./shared-KM53MEDZ.js";
+} from "./shared-LKTQ56XK.js";
 import {
   registerDeriveCommands
-} from "./shared-GLSKW4QH.js";
+} from "./shared-BNT7PNLV.js";
 import {
   registerRecordCommands
-} from "./shared-XWOOPBK6.js";
-import "./shared-JU3UHNCK.js";
+} from "./shared-647S2DLY.js";
+import "./shared-6JCEX6WE.js";
 import {
   registerPolicyCommands,
   registerRemovedCommands,
   renderPolicyEvaluations
-} from "./shared-5G6YVNVE.js";
+} from "./shared-HB7X3RVW.js";
 import {
   discoverProjectDna,
   projectDnaDeliverySupplement
-} from "./shared-H6BV7JVJ.js";
+} from "./shared-ZT55WD6K.js";
 import {
   npmMemoryLine,
   optOutMessage,
@@ -32,24 +32,24 @@ import {
   refreshCiWorkflows,
   registerSetupCommands,
   writeCiWorkflow
-} from "./shared-C757LKJH.js";
+} from "./shared-3LOHLJZV.js";
 import {
   registerRuleCommands,
   registerWorkCommand,
   workLine
-} from "./shared-EFG7XJBV.js";
+} from "./shared-DCFC6BFE.js";
 import "./shared-MTRI6C7I.js";
 import {
   findStrays,
   registerMemoryCommands
-} from "./shared-YRWGRZ3S.js";
+} from "./shared-BQPBJUPT.js";
 import {
   workspaceSummaryLine
-} from "./shared-NK7UI62S.js";
+} from "./shared-SLANXYLF.js";
 import {
   formatSearchHit,
   formatStructure
-} from "./shared-4REZ3AWK.js";
+} from "./shared-UZC45ZDC.js";
 import {
   capMarkdown,
   decisionChangeText,
@@ -60,13 +60,17 @@ import {
   renderText,
   reportFailsStrict,
   reportIsClean
-} from "./shared-Y2T23TCN.js";
+} from "./shared-D7ZDOVXX.js";
+import {
+  outwardLinks,
+  unlinkHint
+} from "./shared-QUAAH4UZ.js";
 import {
   parseTestReport
-} from "./shared-YXSGCQGO.js";
+} from "./shared-VGPYYO6L.js";
 import {
   promptTaskId
-} from "./shared-YL3MSFCS.js";
+} from "./shared-4QHL5WER.js";
 import {
   DEFAULT_CHECK_TIMEOUT_MS,
   MAX_CHECK_TIMEOUT_MS,
@@ -88,16 +92,16 @@ import {
   takenAs,
   taskSelectionSupplements,
   writeTaskReportHtml
-} from "./shared-EY4XYOQT.js";
+} from "./shared-VXL4V4VZ.js";
 import {
   checkConformance
-} from "./shared-WT36MUCE.js";
+} from "./shared-RRYXMRNN.js";
 import {
   KEEP_OUT,
   NOT_CHECKED,
   showsOverlayMemory
-} from "./shared-VUYF57TF.js";
-import "./shared-XEMRBDNP.js";
+} from "./shared-UNSTC7FP.js";
+import "./shared-WYD5KNGK.js";
 import {
   recordCliTrace
 } from "./shared-4YQTXWSW.js";
@@ -107,7 +111,7 @@ import {
 import {
   notHereYet,
   registerSyncCommands
-} from "./shared-HITA2BDM.js";
+} from "./shared-KVUF33ID.js";
 import {
   buildImportGraph,
   captureTestRun,
@@ -122,34 +126,34 @@ import {
   syncCommit,
   testCaptureSummary,
   testDependencyModel
-} from "./shared-3E4MHK7Y.js";
+} from "./shared-PPUY3WLT.js";
 import {
   answeredAbove,
   hasMemory,
   homeCard,
   many
-} from "./shared-BQ62X23I.js";
+} from "./shared-DKJBVZ5F.js";
 import {
   moveCameBack
-} from "./shared-4TIF6AI2.js";
+} from "./shared-FQ3OTNTD.js";
 import "./shared-5DJM2IQG.js";
-import "./shared-WFVW6SEB.js";
+import "./shared-NSP7UFHP.js";
 import {
   formatUpdateNotice,
   scheduleUpdateCheck,
   shouldCheckForUpdate
-} from "./shared-W4UX7Z6G.js";
+} from "./shared-G6EY5RX2.js";
 import {
   DRIFT_KINDS,
   computeDrift,
   docsLeftBehind
-} from "./shared-WZFM333P.js";
-import "./shared-AWNCZ52A.js";
+} from "./shared-FLCCQ3LE.js";
+import "./shared-A54TX5XL.js";
 import {
   threads,
   threadsForScope
-} from "./shared-2HKJKTNS.js";
-import "./shared-4XCIRMXV.js";
+} from "./shared-FERM4BLC.js";
+import "./shared-J435OLVR.js";
 import "./shared-LXRGFP7Q.js";
 import {
   Command
@@ -159,27 +163,27 @@ import {
   foldersLeftOut,
   leftOutLine,
   registerReviewCommands
-} from "./shared-PKPTCMTG.js";
-import "./shared-BRWZIPGG.js";
+} from "./shared-KICLKQPS.js";
+import "./shared-OTRI3L3S.js";
 import {
   isPrivateHere
-} from "./shared-HFVZIFDR.js";
+} from "./shared-AMNXUIOC.js";
 import {
   TOPIC_ADVICE,
   driftLines,
   mergeHunchJson
-} from "./shared-NRURYNHH.js";
-import "./shared-SSRI6F6A.js";
+} from "./shared-WFQ7OBE5.js";
+import "./shared-MTP6NU55.js";
 import {
   resolveSynthesisProvider,
   selectProvider
-} from "./shared-UZ7F3MAI.js";
+} from "./shared-QWMTKMRR.js";
 import "./shared-2EWG6IOQ.js";
 import {
   PartitionDeclarationSchema,
   compactLedger,
   ledgerFile
-} from "./shared-5DLN7UK3.js";
+} from "./shared-3T4LU3K4.js";
 import {
   EXIT_PERSON_REQUIRED,
   NO_OVERLAY_POLICY_LINE,
@@ -207,39 +211,26 @@ import {
   unknownPublicKindsWarning,
   unpushedLine,
   unreadablePolicyLine
-} from "./shared-UTXU4XQV.js";
+} from "./shared-D5TVFYXA.js";
 import {
   ConstitutionService,
   sourceGraphSnapshot
-} from "./shared-P6SZQJSB.js";
-import "./shared-ILY4D322.js";
+} from "./shared-BYYDJ4MK.js";
+import "./shared-37MCPIMU.js";
 import "./shared-D6LIY247.js";
 import {
   applyQuiet,
   gitFootprint,
   refreshLocalIndex
-} from "./shared-A52HG7PW.js";
-import {
-  CAPABILITIES,
-  HARNESSES,
-  assistantNeeds,
-  expectedVersion,
-  formatIntegrationHealth,
-  hooksToRenew,
-  inspectIntegrations,
-  integrationHealthFails,
-  newerHere,
-  newerLine,
-  repairIntegrationPins
-} from "./shared-NGL7W2XQ.js";
+} from "./shared-IXJZYLEF.js";
 import {
   openTeamStore,
   trackedStore
-} from "./shared-32WV7CIY.js";
-import "./shared-INGGG5NU.js";
+} from "./shared-ASKKHYNL.js";
+import "./shared-MAG6M62W.js";
 import {
   replacedHistoryNote
-} from "./shared-S7ZKK3Z2.js";
+} from "./shared-B3HB2GBZ.js";
 import {
   displayId,
   finishReplaceHint,
@@ -247,7 +238,6 @@ import {
   hookInvocationLines,
   hookReport,
   hookStatus,
-  inNextCommitMode,
   isNeeded,
   isPrivateRecord,
   openSignoff,
@@ -261,14 +251,29 @@ import {
   splitGlobs,
   suggestCommitStyle,
   undoSignoff
-} from "./shared-HQ6PNNIS.js";
+} from "./shared-DKJH5257.js";
 import {
   assertParserReads,
   scanRepo
-} from "./shared-TNMPZEHE.js";
+} from "./shared-FDEP3WEQ.js";
+import {
+  CAPABILITIES,
+  HARNESSES,
+  assistantNeeds,
+  expectedVersion,
+  formatIntegrationHealth,
+  hooksToRenew,
+  inspectIntegrations,
+  integrationHealthFails,
+  newerHere,
+  newerLine,
+  newerThanDeclaredLine,
+  repairIntegrationPins
+} from "./shared-VBI4RFF3.js";
 import {
   GROUNDING_DOC_PATHS,
   adoptProsePrompt,
+  bringRuleFiles,
   classifyGroundingBlock,
   claudeImportsAgents,
   describeGroundingFreshness,
@@ -304,11 +309,11 @@ import {
   wikiIsHere,
   wikiPrompt,
   wikiStatus
-} from "./shared-D43OX3CA.js";
-import "./shared-PIKYHWE6.js";
+} from "./shared-V35NNO2Y.js";
 import {
   canonicalHash
-} from "./shared-YYYU2BME.js";
+} from "./shared-ZD627AQI.js";
+import "./shared-RHZMANYF.js";
 import {
   OPT_OUT_FILE,
   isOptedOut,
@@ -334,8 +339,8 @@ import {
   threadFor,
   threadText,
   withGraphNote
-} from "./shared-MNOYAKP7.js";
-import "./shared-QFQKZNRN.js";
+} from "./shared-W2V2XMCD.js";
+import "./shared-DE3B3LZT.js";
 import {
   buildCorrectionConstraint
 } from "./shared-5NCXN4AJ.js";
@@ -350,7 +355,7 @@ import {
   policyNotCommitted,
   ruleReference,
   upgradeManagedGitignore
-} from "./shared-Z326DIVC.js";
+} from "./shared-Y6B7FAW5.js";
 import {
   evaluateTaskRanking,
   finishReportTask,
@@ -372,18 +377,18 @@ import {
   summarizeTaskReport,
   taskReportStats,
   unseenLessons
-} from "./shared-KABMERLN.js";
-import {
-  assertReportPath
-} from "./shared-VDWQ7ZAE.js";
+} from "./shared-FRKHFOPJ.js";
 import {
   DELIVERY_PROFILES,
   buildDeliveryEnvelope
 } from "./shared-SABKXKBF.js";
 import {
+  assertReportPath
+} from "./shared-VDWQ7ZAE.js";
+import {
   personalDir,
   repairDecisionReference
-} from "./shared-OWCY5A7A.js";
+} from "./shared-SBNEF27G.js";
 import {
   asOfDate,
   checkFreshnessRevision,
@@ -423,7 +428,7 @@ import {
   workspacesConfig,
   worktreePaths,
   writeApprovers
-} from "./shared-NIY4H23U.js";
+} from "./shared-HWYFA3VJ.js";
 import {
   SCHEMA_VERSION,
   approverEntry,
@@ -431,7 +436,7 @@ import {
   parseJsonc,
   readManifest,
   withoutBom
-} from "./shared-FW3IB3MV.js";
+} from "./shared-OCEYVUZF.js";
 import {
   isDisputed,
   standing
@@ -482,11 +487,22 @@ import "./shared-WKMBDISR.js";
 // src/cli/index.ts
 import { existsSync as existsSync9 } from "node:fs";
 import { execFileSync as execFileSync5 } from "node:child_process";
-import { join as join8, dirname as dirname5, resolve as resolve6, basename as basename2 } from "node:path";
+import { join as join8, dirname as dirname4, resolve as resolve5, basename as basename2 } from "node:path";
 
 // src/cli/integrations.ts
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+function olderFormatLine(root) {
+  try {
+    const store = new HunchStore(hunchPaths(root));
+    const paths = store.unified && store.privateDir ? hunchPathsForDir(store.privateDir) : hunchPaths(root);
+    store.close();
+    const from = existsSync(paths.hunch) ? readManifest(paths).schema_version : SCHEMA_VERSION;
+    return from < SCHEMA_VERSION ? `\u26A0 The memory here is still in an older format (v${from}, and this Hunch writes v${SCHEMA_VERSION}). It works as it is; the update did not change it. To bring it up, once everyone on the project has Hunch ${HUNCH_VERSION}: hunch migrate` : "";
+  } catch {
+    return "";
+  }
+}
 function registerIntegrationCommands(program2, refreshGrounding) {
   const integrations = program2.command("integrations").description("Check how Hunch is connected to each assistant.");
   integrations.command("check").description("Show, per assistant, what is connected and what was seen working.").option("--harness <name>", "claude | codex | cursor | vscode | windsurf | antigravity").option("--require <capabilities>", "comma-separated capabilities that must be verified").option("--probe", "start the selected harness's published Hunch MCP launcher and perform a memory read (may download its pinned package)").option("--json", "machine-readable report").action(async (opts) => {
@@ -497,16 +513,16 @@ function registerIntegrationCommands(program2, refreshGrounding) {
     const root = findRoot();
     const report = inspectIntegrations(root, opts.harness);
     if (opts.probe) {
-      const { probeIntegration } = await import("./shared-F3RHJCWC.js");
+      const { probeIntegration } = await import("./shared-XAB52XXL.js");
       await probeIntegration(root, opts.harness, report);
     }
     console.log(opts.json ? JSON.stringify(report, null, 2) : formatIntegrationHealth(report));
     if (integrationHealthFails(report, required)) process.exitCode = 1;
   });
   integrations.command("repair-pins").description("Bring everything Hunch wrote in this project to one version.").action(() => {
-    const root = findRoot(), newer = expectedVersion(root) === HUNCH_VERSION ? newerHere(root) : null;
+    const root = findRoot(), wanted = expectedVersion(root), newer = newerHere(root, wanted);
     if (newer) {
-      console.error(`error: ${newerLine(newer)}`);
+      console.error(`error: ${wanted === HUNCH_VERSION ? newerLine(newer) : newerThanDeclaredLine(newer, wanted)}`);
       process.exitCode = 1;
       return;
     }
@@ -558,6 +574,8 @@ function registerIntegrationCommands(program2, refreshGrounding) {
     }
     const grounding = refreshGrounding();
     if (grounding.length) console.log(`Updated Hunch instructions: ${grounding.join(", ")}`);
+    const older = olderFormatLine(root);
+    if (older) console.log(older);
     if (!setUp) return;
     const report = inspectIntegrations(root);
     if (integrationHealthFails(report)) {
@@ -846,9 +864,9 @@ function taskLedgerRoot(root, id) {
   return root;
 }
 function readStdinText() {
-  return new Promise((resolve7) => {
+  return new Promise((resolve6) => {
     let data = "";
-    const done = () => resolve7(data);
+    const done = () => resolve6(data);
     process.stdin.setEncoding("utf8");
     process.stdin.on("data", (chunk) => {
       data += chunk;
@@ -871,8 +889,8 @@ import { readFileSync as readFileSync4, statSync } from "node:fs";
 
 // src/core/stateProof.ts
 import { createHash, createPublicKey } from "node:crypto";
-var ProofPublicKeySchema = external_exports.object({ kty: external_exports.literal("OKP"), crv: external_exports.literal("Ed25519"), x: external_exports.string().regex(/^[A-Za-z0-9_-]{43}$/) }).strict().superRefine((key2, ctx) => {
-  if (Buffer.from(key2.x, "base64url").toString("base64url") !== key2.x) ctx.addIssue({ code: "custom", message: "public key encoding must be canonical base64url" });
+var ProofPublicKeySchema = external_exports.object({ kty: external_exports.literal("OKP"), crv: external_exports.literal("Ed25519"), x: external_exports.string().regex(/^[A-Za-z0-9_-]{43}$/) }).strict().superRefine((key, ctx) => {
+  if (Buffer.from(key.x, "base64url").toString("base64url") !== key.x) ctx.addIssue({ code: "custom", message: "public key encoding must be canonical base64url" });
 });
 var PublicOriginSchema = external_exports.string().url().refine((value) => {
   const url = new URL(value);
@@ -880,9 +898,9 @@ var PublicOriginSchema = external_exports.string().url().refine((value) => {
 }, "public_origin must be an HTTPS origin without a path, credentials, query or fragment");
 function proofPublicKey(pem) {
   if (pem.trimStart().startsWith("{")) return ProofPublicKeySchema.parse(JSON.parse(pem));
-  const key2 = createPublicKey(pem);
-  if (key2.asymmetricKeyType !== "ed25519") throw new Error("proof keys must use Ed25519");
-  return ProofPublicKeySchema.parse(key2.export({ format: "jwk" }));
+  const key = createPublicKey(pem);
+  if (key.asymmetricKeyType !== "ed25519") throw new Error("proof keys must use Ed25519");
+  return ProofPublicKeySchema.parse(key.export({ format: "jwk" }));
 }
 
 // src/cli/serve.ts
@@ -925,6 +943,9 @@ var PARTITION_GITIGNORE = [
   ".hunch/*.sqlite-journal",
   ".hunch/**/*.tmp*",
   ".hunch/write.lock",
+  ".hunch/write.lock.reclaim",
+  ".hunch/**/.rmw-lock/",
+  ".hunch/**/.rmw-lock.reclaim",
   ".hunch/.hunch-commit.lock",
   ".hunch/local.json",
   ".hunch/events.log",
@@ -945,9 +966,9 @@ function readServeConfig(file) {
   const partitions = config.partitions.map((p) => ({ ...p, root: resolve(base, p.root) }));
   const seen = /* @__PURE__ */ new Set();
   for (const p of partitions) {
-    const key2 = scopePath(p.scope);
-    if (seen.has(key2)) throw new Error(`serve config lists partition ${key2} twice`);
-    seen.add(key2);
+    const key = scopePath(p.scope);
+    if (seen.has(key)) throw new Error(`serve config lists partition ${key} twice`);
+    seen.add(key);
   }
   const ids = /* @__PURE__ */ new Set();
   for (const p of config.principals) {
@@ -2394,12 +2415,12 @@ function readPathsFromHere(command) {
     found.push(f);
     return f.path;
   };
-  for (const [key2, as] of Object.entries(places)) {
-    const at = /^\d$/.test(key2) ? Number(key2) : -1;
-    const value = at < 0 ? command.getOptionValue(key2) : command.processedArgs[at];
+  for (const [key, as] of Object.entries(places)) {
+    const at = /^\d$/.test(key) ? Number(key) : -1;
+    const value = at < 0 ? command.getOptionValue(key) : command.processedArgs[at];
     if (!value) continue;
-    const placed = Array.isArray(value) ? value.map((v) => one(String(v), as)) : key2 === "scope" ? splitGlobs(String(value)).map((v) => one(v, as)).join(",") : one(String(value), as);
-    if (at < 0) command.setOptionValue(key2, placed);
+    const placed = Array.isArray(value) ? value.map((v) => one(String(v), as)) : key === "scope" ? splitGlobs(String(value)).map((v) => one(v, as)).join(",") : one(String(value), as);
+    if (at < 0) command.setOptionValue(key, placed);
     else command.processedArgs[at] = placed;
   }
   const note = takenAs(found);
@@ -2476,60 +2497,6 @@ function doctorCard(project, version, troubles, facts) {
 // src/integrations/registry.ts
 var publishedStatus = () => "unknown";
 
-// src/core/worktreeHazards.ts
-import { lstatSync, readdirSync as readdirSync2, readlinkSync, realpathSync as realpathSync2, statSync as statSync4 } from "node:fs";
-import { dirname as dirname3, isAbsolute as isAbsolute3, relative as relative4, resolve as resolve4, sep } from "node:path";
-var key = (path) => process.platform === "win32" ? path.toLowerCase() : path;
-function real(path) {
-  try {
-    return realpathSync2.native(path);
-  } catch {
-    return null;
-  }
-}
-function outwardLinks(worktree) {
-  const root = real(worktree);
-  if (!root) return [];
-  let names;
-  try {
-    names = readdirSync2(root);
-  } catch {
-    return [];
-  }
-  const out = [];
-  for (const name of names.sort()) {
-    const path = resolve4(root, name);
-    try {
-      if (!lstatSync(path).isSymbolicLink()) continue;
-    } catch {
-      continue;
-    }
-    let target = real(path);
-    if (target) {
-      try {
-        if (!statSync4(target).isDirectory()) continue;
-      } catch {
-        continue;
-      }
-    }
-    if (!target) {
-      try {
-        const raw = readlinkSync(path).replace(/^\\\\\?\\/, "");
-        target = isAbsolute3(raw) ? resolve4(raw) : resolve4(dirname3(path), raw);
-      } catch {
-        target = path;
-      }
-    }
-    const rel2 = relative4(key(root), key(target));
-    const inside = rel2 !== ".." && !rel2.startsWith(`..${sep}`) && !isAbsolute3(rel2);
-    if (!inside) out.push({ name, path, target });
-  }
-  return out;
-}
-function unlinkHint(path) {
-  return process.platform === "win32" ? `cmd /c rmdir "${path}"` : `rm "${path}"`;
-}
-
 // src/cli/checkCommands.ts
 import { writeFileSync as writeFileSync2 } from "node:fs";
 import { spawnSync as spawnSync3 } from "node:child_process";
@@ -2537,12 +2504,12 @@ import { spawnSync as spawnSync3 } from "node:child_process";
 // src/constitution/basePolicies.ts
 import { mkdirSync as mkdirSync4, mkdtempSync as mkdtempSync2, rmSync as rmSync2, writeFileSync } from "node:fs";
 import { tmpdir as tmpdir2 } from "node:os";
-import { basename, dirname as dirname4, join as join6 } from "node:path";
+import { basename, dirname as dirname3, join as join6 } from "node:path";
 function basePolicies(store, root, gate) {
   const touched = (gate.policies ?? []).filter((p) => p.touched);
   if (!touched.length || !gate.baseRev) return null;
   const home = join6(mkdtempSync2(join6(tmpdir2(), "hunch-base-")), ".hunch");
-  const close = () => rmSync2(dirname4(home), { recursive: true, force: true });
+  const close = () => rmSync2(dirname3(home), { recursive: true, force: true });
   try {
     mkdirSync4(home);
     for (const kind of ["policies", "proofs", "dispositions"]) {
@@ -3059,7 +3026,7 @@ ${recalled ? `${recalled}
 // src/cli/upkeepCommands.ts
 import { existsSync as existsSync8, readFileSync as readFileSync10, writeFileSync as writeFileSync3, mkdtempSync as mkdtempSync3, rmSync as rmSync3 } from "node:fs";
 import { execFileSync as execFileSync4 } from "node:child_process";
-import { join as join7, resolve as resolve5 } from "node:path";
+import { join as join7, resolve as resolve4 } from "node:path";
 import { tmpdir as tmpdir3 } from "node:os";
 
 // src/core/groundingMerge.ts
@@ -3278,7 +3245,7 @@ ${findings.length + replayCount} finding(s)${anchor ? `, ${anchor} doc\u2260grap
       store.close();
     }
   });
-  program2.command("grounding").description("Check that Hunch's note in the instruction files is up to date.").option("--refresh", "regenerate the existing grounding docs from the public store (what the post-merge hook and the release remedy run)").option("--force", "with --refresh: write even when that lowers the committed counts or replaces a block written by a newer Hunch template").option("--json", "machine-readable verdicts").option("--quiet", "print nothing on success").action((opts) => {
+  program2.command("grounding").description("Check that Hunch's note in the instruction files is up to date.").option("--refresh", "regenerate the existing grounding docs from the public store (run it by hand or in a release; from a git hook it leaves the docs alone)").option("--force", "with --refresh: write even when that lowers the committed counts or replaces a block written by a newer Hunch template").option("--json", "machine-readable verdicts").option("--quiet", "print nothing on success").action((opts) => {
     const root = findRoot();
     if (opts.refresh && process.env.HUNCH_SYNC) {
       try {
@@ -3287,13 +3254,14 @@ ${findings.length + replayCount} finding(s)${anchor ? `, ${anchor} doc\u2260grap
           const back = moveCameBack(store2, root);
           if (back?.did) pumpMemoryHomes(store2, root, ["private"], "hunch: take back what an older branch brought");
           for (const line2 of [back?.did, back?.needs]) if (line2) console.log(`\u{1F9E0} hunch: ${line2}`);
+          bringRuleFiles(root, store2);
         } finally {
           store2.close();
         }
       } catch {
       }
     }
-    if (opts.refresh && process.env.HUNCH_SYNC && inNextCommitMode(hunchPaths(root).hunch)) return;
+    if (opts.refresh && process.env.HUNCH_SYNC) return;
     if (opts.force && !opts.refresh) console.error("hunch grounding: --force only applies with --refresh; checking without re-rendering.");
     const emptyPrivate = mkdtempSync3(join7(tmpdir3(), "hunch-grounding-public-"));
     const prior = process.env.HUNCH_PRIVATE_DIR;
@@ -3332,7 +3300,7 @@ ${findings.length + replayCount} finding(s)${anchor ? `, ${anchor} doc\u2260grap
         if (!opts.quiet && !failing.length) {
           const newer = verdicts.filter((v) => v.verdict.kind === "newer");
           console.log(lagging.length ? `
-${lagging.length} doc(s) lag a merge \u2014 transient; the next capture commit or \`hunch grounding --refresh\` heals it.` : newer.length ? `
+${lagging.length} doc(s) lag a merge \u2014 not an error; \`hunch grounding --refresh\` brings them up to date.` : newer.length ? `
 ${newer.length} doc(s) written by a newer Hunch \u2014 kept as written; upgrade Hunch if a newer release exists, or run \`hunch grounding --refresh --force\` to re-render with this version (this replaces a newer teammate's block, so prefer upgrading when one exists).` : "\u2713 grounding docs are fresh.");
         }
       }
@@ -3426,7 +3394,7 @@ ${list.length} finding(s).`);
       store.reindexIfMoved();
       const home = opts.private ? privateHome(store, opts.dir) : publicHome(root, opts.dir);
       if (!home) return fail("no private overlay configured \u2014 run `hunch private` (or `hunch shared`) first.");
-      if (home.kind === "private" && resolve5(home.pagesRoot) === resolve5(root)) {
+      if (home.kind === "private" && resolve4(home.pagesRoot) === resolve4(root)) {
         return fail("the private overlay resolves directly under this repo's root \u2014 a private wiki here would land in the committed tree. Point the overlay at its own directory (e.g. .hunch-private/.hunch) and re-run.");
       }
       if (home.kind === "private" && !opts.check && store.workingPrivately) return fail(SEEN_BY_ALL);
@@ -3524,7 +3492,7 @@ ${stale.length + staleAdoptions.length + (specsStale ? 1 : 0) + (indexStale ? 1 
       if (unlisted > 0) console.log(`
   (${unlisted} private decision(s) not listed: hunch now --private)`);
       if (pendingReview > 0) console.log(`
-  (${pendingReview} legacy un-vouched draft(s) \u2014 \`hunch adopt-drafts\` to auto-trust them as advisory)`);
+  (${pendingReview} captured draft(s) wait for you: \`hunch review\`)`);
       try {
         const ranking = resolveTaskRankingMode(store.publicRoot, store);
         if (ranking.cache?.report?.split.evaluated || ranking.source === "override") console.log(`
@@ -3731,13 +3699,13 @@ function optOutTargets(top, action) {
   const targets = [];
   let cwd = true;
   if (given(actionOpts.root)) {
-    targets.push(resolve6(actionOpts.root));
+    targets.push(resolve5(actionOpts.root));
     cwd = false;
   }
   if (top.name() === "serve" && (path[1] === "init" || cwd)) {
     const configOpt = top.opts().config ?? actionOpts.config;
-    const configFile = resolve6(given(configOpt) ? configOpt : DEFAULT_CONFIG);
-    targets.push(dirname5(configFile));
+    const configFile = resolve5(given(configOpt) ? configOpt : DEFAULT_CONFIG);
+    targets.push(dirname4(configFile));
     if (cwd) {
       try {
         for (const p of readServeConfig(configFile).partitions) targets.push(p.root);
@@ -3753,12 +3721,12 @@ function optOutTargets(top, action) {
     if (given(value)) {
       const base = out.base === "root" ? findRoot() : out.base === "toplevel" ? gitToplevel() : process.cwd();
       if (out.join) outputs.push(join8(base, toPosixTarget(value)));
-      outputs.push(resolve6(base, value));
+      outputs.push(resolve5(base, value));
     }
     if (out.checkout) {
       const root = findRoot();
       const common = gitCommonDir(root);
-      if (common && mainWorktreeRoot(root) !== root) outputs.push(overlayAnchor(root), resolve6(root, common));
+      if (common && mainWorktreeRoot(root) !== root) outputs.push(overlayAnchor(root), resolve5(root, common));
     }
   }
   return { targets, outputs, cwd };
