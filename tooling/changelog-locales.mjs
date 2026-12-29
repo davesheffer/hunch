@@ -8,6 +8,7 @@ export const changelogLocales = {
       footer: "© Hunch — תיעוד משותף לסוכני AI.", home: "בית", githubReleases: "גרסאות ב-GitHub"
     },
     titles: [
+      "התוסף מוצא את הזיכרון של פרויקטים ישנים, ופרויקט אחד תקוע לא לוקח את הכלים מהאחרים",
       "מה ש-Hunch מנסח מתוך commit נשמר כטיוטה, ואפשר להסיר worktree בלי לאבד את הרשומות שלו",
       "התוסף עומד בכללי ספריית התוספים של Claude",
       "כש-git משאיר את הזיכרון מאחור, Hunch אומר למה",
@@ -135,6 +136,7 @@ export const changelogLocales = {
       footer: "© Hunch — общие записи для ИИ-агентов.", home: "Главная", githubReleases: "Релизы на GitHub"
     },
     titles: [
+      "Плагин находит память старых проектов, и один зависший проект больше не лишает остальные инструментов",
       "То, что Hunch составляет по коммиту, сохраняется как черновик, а worktree можно удалить, не потеряв его записи",
       "Плагин соответствует правилам каталога плагинов Claude",
       "Если git оставляет память позади, Hunch скажет почему",
@@ -262,6 +264,7 @@ export const changelogLocales = {
       footer: "© Hunch — سجل مشترك لوكلاء الذكاء الاصطناعي.", home: "الرئيسية", githubReleases: "الإصدارات على GitHub"
     },
     titles: [
+      "الإضافة تجد ذاكرة المشاريع القديمة، ومشروع واحد متوقف لا يحرم المشاريع الأخرى من الأدوات",
       "ما يصوغه Hunch من commit يُحفظ كمسودة، ويمكن إزالة worktree دون فقدان سجلاته",
       "الإضافة تلتزم بقواعد دليل إضافات Claude",
       "حين يترك git الذاكرة خلفه، يخبرك Hunch بالسبب",
@@ -389,6 +392,7 @@ export const changelogLocales = {
       footer: "© Hunch — un registro compartido para agentes de IA.", home: "Inicio", githubReleases: "Versiones en GitHub"
     },
     titles: [
+      "El plugin encuentra la memoria de los proyectos antiguos, y un proyecto bloqueado ya no deja a los demás sin herramientas",
       "Lo que Hunch redacta a partir de un commit se guarda como borrador, y se puede quitar un worktree sin perder sus registros",
       "El plugin cumple las reglas del directorio de plugins de Claude",
       "Si git deja la memoria atrás, Hunch dice por qué",
