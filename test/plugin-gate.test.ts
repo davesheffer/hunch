@@ -121,6 +121,8 @@ test("plugin gate: its server has the tools of the project it starts in, none be
 
 test("plugin gate: from above the projects each call names its project, and that one's server answers", { timeout: 120_000 }, async (t) => {
   const { above, plugin, env, at } = place(t);
+  // The repository that keeps shop's memory apart lies beside it, and is not offered.
+  mkdirSync(join(above, "shop-memory", ".git"), { recursive: true }); mkdirSync(join(above, "shop-memory", ".hunch")); writeFileSync(join(above, "shop-memory", ".hunch", "manifest.json"), "{}");
   // A stand-in server that says where it runs; it stops when asked to, as a crashed one would.
   writeFileSync(join(plugin, "app", "dist", "cli", "index.js"), `import { basename } from "node:path"; import { createInterface } from "node:readline";
 createInterface({ input: process.stdin }).on("line", (l) => { const m = JSON.parse(l); if (m.id === undefined) return; if (m.params?.arguments?.target === "crash") process.exit(1);
@@ -179,8 +181,7 @@ test("plugin gate: memory from before there was a config.json is memory; a lefto
   const told = "# Shop\n<!-- HUNCH:START — auto-generated, do not edit by hand -->\n";
   for (const file of ["team.json", "local.json", "manifest.json"]) {
     rmSync(join(at("shop"), ".hunch"), { recursive: true }); // rmSync-ok: each kind of memory is tried on its own
-    memory("shop", file);
-    if (file === "local.json") memory("shop", "manifest.json");
+    memory("shop", file, file === "local.json" ? '{"privateDir":"../shop-memory/.hunch"}' : "{}");
     if (file === "manifest.json") writeFileSync(join(at("shop"), "AGENTS.md"), told);
     assert.deepEqual(said(above, edit(join(at("shop"), "src", "a.js"))), ["shop"], file);
     assert.deepEqual(said(at("shop"), { hook_event_name: "SessionStart", source: "startup" }), ["shop"], file);
@@ -192,6 +193,12 @@ test("plugin gate: memory from before there was a config.json is memory; a lefto
   // The repository that keeps another project's memory apart: records and a manifest, and none of Hunch's instructions.
   mkdirSync(join(above, "shop-memory", ".git"), { recursive: true }); memory("shop-memory", "manifest.json");
   assert.deepEqual(said(above, edit(join(at("shop-memory"), ".hunch", "manifest.json"))), []);
+  memory("shop-memory", "local.json", '{"firmness":"advisory"}');
+  assert.deepEqual(said(above, edit(join(at("shop-memory"), ".hunch", "manifest.json"))), [], "a setting made there changes nothing");
+  // The same inside the project, where `hunch private` puts it by default.
+  mkdirSync(join(at("shop"), ".hunch-private", ".git"), { recursive: true }); mkdirSync(join(at("shop"), ".hunch-private", ".hunch"));
+  writeFileSync(join(at("shop"), ".hunch-private", ".hunch", "manifest.json"), "{}");
+  assert.deepEqual(said(above, edit(join(at("shop"), ".hunch-private", ".hunch", "manifest.json"))), []);
   memory("plain", "hunch.sqlite", "");
   assert.deepEqual(said(above, edit(join(at("plain"), "src", "a.js"))), []);
   writeFileSync(join(at("shop"), ".hunch-removed"), "no\n");

@@ -167,7 +167,7 @@ test("overseer: a project beside whose memory has no config.json is heard too", 
 test("overseer: the repository that keeps a project's memory apart is no project of its own", (t) => {
   const { at, repo, decide, say, put } = place(t), store = join(at("orders-memory"), ".hunch");
   repo("orders-web", "acme"); repo("orders-api", "acme"); repo("orders-memory", "acme", false);
-  put(join(at("orders-api"), ".hunch", "local.json"), { privateDir: store, mode: "private" }); put(join(store, "manifest.json"), {});
+  put(join(at("orders-api"), ".hunch", "local.json"), { privateDir: store, mode: "private" }); put(join(store, "manifest.json"), {}); put(join(store, "local.json"), { firmness: "advisory" });
   decide(store, "dec_apart", "orders-web never shows the margin that orders-api sends.");
   const heard = say(at("orders-web"), on("Edit", "src/a.js"));
   assert.equal(heard.match(/dec_apart/g)?.length, 1, "once, from the project it belongs to");
