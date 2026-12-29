@@ -152,21 +152,23 @@ createInterface({ input: process.stdin }).on("line", (l) => { const m = JSON.par
 
 test("plugin gate: a project whose Hunch hangs doesn't keep the tools from the others", { timeout: 60_000 }, async (t) => {
   const { above, plugin, env } = place(t);
-  mkdirSync(join(above, "hung", ".git"), { recursive: true }); mkdirSync(join(above, "hung", ".hunch")); writeFileSync(join(above, "hung", ".hunch", "config.json"), "{}");
-  writeFileSync(join(plugin, "app", "dist", "cli", "index.js"), `import { basename } from "node:path"; import { createInterface } from "node:readline"; if (basename(process.cwd()) === "hung") setInterval(() => {}, 1000);
-else createInterface({ input: process.stdin }).on("line", (l) => { const m = JSON.parse(l); if (m.id !== undefined) console.log(JSON.stringify({ jsonrpc: "2.0", id: m.id, result: m.method === "tools/list" ? { tools: [{ name: "hunch_why", inputSchema: { type: "object" } }] } : {} })); });`);
+  // One never starts, and one starts and then says nothing.
+  for (const p of ["hung", "silent"]) mkdirSync(join(above, p));
+  writeFileSync(join(plugin, "app", "dist", "cli", "index.js"), `import { basename } from "node:path"; import { createInterface } from "node:readline"; const here = basename(process.cwd()); if (here === "hung") setInterval(() => {}, 1000);
+else createInterface({ input: process.stdin }).on("line", (l) => { const m = JSON.parse(l); if (m.id !== undefined && !(here === "silent" && m.method === "tools/list")) console.log(JSON.stringify({ jsonrpc: "2.0", id: m.id, result: m.method === "tools/list" ? { tools: [{ name: "hunch_why", inputSchema: { type: "object" } }] } : {} })); });`);
   // The times are the plugin's own, made short.
   const start = (dirs: string[]) => {
-    const c = spawn(process.execPath, ["-e", "const [file, app, ...dirs] = process.argv.slice(1); require(file).above(app, () => dirs, false, { next: 300, start: 3000 })", join(plugin, "above.cjs"), join(plugin, "app", "dist", "cli", "index.js"), ...dirs.map((d) => join(above, d))], { cwd: above, env });
+    const c = spawn(process.execPath, ["-e", "const [file, app, ...dirs] = process.argv.slice(1); require(file).above(app, () => dirs, false, { next: 300, start: 10000 })", join(plugin, "above.cjs"), join(plugin, "app", "dist", "cli", "index.js"), ...dirs.map((d) => join(above, d))], { cwd: above, env });
     closeFirst(t, () => new Promise((done) => { c.on("close", done); c.stdin.end(); }));
     const answers = new Map<number, (m: any) => void>(); let left = "", n = 0;
     c.stdout.on("data", (d) => { left += d; const all = left.split("\n"); left = all.pop()!; for (const l of all) { const m = JSON.parse(l); answers.get(m.id)?.(m); } });
     return (method: string, params: object = {}) => new Promise<any>((ok) => { answers.set(++n, ok); c.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: n, method, params })}\n`); });
   };
-  const ask = start(["hung", "shop"]);
+  const ask = start(["hung", "silent", "shop"]);
   assert.deepEqual((await ask("tools/list")).result.tools.map((x: any) => x.name), ["hunch_why"]);
   assert.match((await ask("tools/call", { name: "hunch_why", arguments: { cwd: "hung" } })).error.message, /did not start/, "a call there ends too");
-  assert.match((await start(["hung"])("tools/list")).error.message, /did not start/, "and so does the list when no other project is there");
+  const alone = await Promise.all(["hung", "silent"].map((p) => start([p])("tools/list")));
+  for (const r of alone) assert.match(r.error.message, /in time\. Try once more/, "and so does the list when no other project is there");
 });
 
 test("plugin: it listens where a project's own Hunch listens, and to opened files", () => {

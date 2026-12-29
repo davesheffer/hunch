@@ -72,7 +72,7 @@ async function update(what, given) {
   const told = () => what === "always" ? `From now on every project they work in on this computer is updated like this.${json(config(dir))?.update === "always" ? " This project remembers it too, for cloud sessions and for teammates who use the plugin." : ""}` : "";
   const own = versions(dir).pop(), dep = dependency(dir);
   if (newer(own, version)) { say(`${name} already has Hunch ${own}, which is newer than the ${version} in this plugin. Nothing was changed.`, told()); return 0; }
-  if (dep && dep.version !== version) { say(`${name} has Hunch in its package.json, so its package manager updates it. In ${dir} run \`${packageCommand(dir, dep.list)}\`, and after that \`${command("update", dir)}\`, which brings the rest to the same version. If the first one fails, change nothing more and tell the user.`, told()); return 0; }
+  if (dep && dep.version !== version) { say(`${name} has Hunch in its package.json, so its package manager updates it. In ${dir} run \`${packageCommand(dir, dep.list)}\`, and after that \`${command(what, dir)}\`, which brings the rest to the same version. If the first one fails, change nothing more and tell the user.`, told()); return 0; }
   // The new version updates the project: what an old one gets wrong about updating no longer matters.
   let r = hunch(dir, "integrations", "repair-pins");
   // Its records stay in their format until a person decides: the whole team shares them.

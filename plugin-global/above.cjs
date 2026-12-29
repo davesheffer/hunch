@@ -9,7 +9,7 @@ function lines(stream, each) {
   stream.setEncoding("utf8").on("data", (c) => { left += c; const all = left.split("\n"); left = all.pop(); for (const l of all) { let m; try { m = JSON.parse(l); } catch { continue; } each(m); } });
 }
 
-/** In milliseconds: when the next project is asked too, and how long a project's Hunch may take to start. */
+/** In milliseconds: when the next project is asked too, and how long a project's Hunch may take to start, or all of them to list the tools. */
 const WAIT = { next: 5000, start: 60_000 };
 
 /** One Hunch server per project, started at the first call that needs it. */
@@ -39,12 +39,14 @@ function above(app, read, inside, wait = WAIT) {
    * keep them from the others: the next is asked as well, and a slow one may still answer. */
   const list = () => new Promise((ok) => {
     let next = 0, open = 0, timer;
+    const done = (r) => { clearTimeout(timer); clearTimeout(late); next = Infinity; ok(r); };
     const more = () => {
       clearTimeout(timer); if (next >= dirs.length) return;
       const d = dirs[next++]; open++; timer = setTimeout(more, wait.next);
-      void at(d).ask("tools/list", {}).then((r) => { open--; if (!r.error) { clearTimeout(timer); next = Infinity; ok(r); } else if (next < dirs.length) more(); else if (!open) ok(r); });
+      void at(d).ask("tools/list", {}).then((r) => { open--; if (!r.error) done(r); else if (next < dirs.length) more(); else if (!open) done(r); });
     };
     more();
+    const late = setTimeout(() => done({ error: { code: -32603, message: "Hunch did not answer in time. Try once more." } }), wait.start);
   });
   async function answer(m) {
     if (m.method === "initialize") return { result: { protocolVersion: m.params?.protocolVersion ?? "2025-06-18", capabilities: { tools: { listChanged: true } }, serverInfo: { name: "hunch", version: "0" }, ...(names.length && !inside ? { instructions: `Memory of the projects in this folder: ${names.join(", ")}. Name the project in cwd. A file's rules and decisions arrive by themselves when you work on it; use these to ask why, and to save what the user decides.` } : {}) } };

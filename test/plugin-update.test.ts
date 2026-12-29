@@ -80,6 +80,9 @@ test("update: always is kept in a project that had no config.json, and nothing s
   // Its package manager goes first, so nothing is written here yet.
   put(join(at("site"), "package.json"), { devDependencies: { "@davesheffer/hunch": "2.1.0" } });
   const later = run("always", "site").stdout; assert.match(later, /package manager updates it[^]*every project they work in/); assert.doesNotMatch(later, /remembers it too/); assert.equal(existsSync(config("site")), false);
+  put(join(at("site"), "package.json"), { devDependencies: { "@davesheffer/hunch": "2.3.0" } });
+  const then = /after that `node ".*gate\.cjs" (\w+) "/.exec(later)![1]!; assert.match(run(then, "site").stdout, /This project remembers it too/, "the command it names finishes the job");
+  assert.equal(JSON.parse(readFileSync(config("site"), "utf8")).update, "always");
 });
 
 test("update: the person's unfinished work is never committed", (t) => {
@@ -141,7 +144,7 @@ test("update: a project that has Hunch as a dependency is updated by its own pac
   ] as const) {
     repo(name); dependency(name, list, "2.1.0"); put(join(at(name), lock), "{}"); git(name, "add", "-A"); git(name, "commit", "-qm", "b");
     const r = run("always", name); assert.equal(r.status, 0, r.stderr);
-    assert.ok(r.stdout.includes(`run \`${command}\``), r.stdout); assert.match(r.stdout, /and after that `node ".*gate\.cjs" update/); assert.equal(ran(), "");
+    assert.ok(r.stdout.includes(`run \`${command}\``), r.stdout); assert.match(r.stdout, /and after that `node ".*gate\.cjs" always/); assert.equal(ran(), "");
     assert.match(readFileSync(join(at(name), ".claude", "settings.json"), "utf8"), /2\.1\.0/, "all of it moves together");
   }
   // The package manager has been there.
