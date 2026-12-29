@@ -21,7 +21,7 @@ function place(t: { after: (f: () => void) => void }) {
   const dir = mkdtempSync(join(tmpdir(), "hunch-removeder-"));
   tidyUp(t, dir);
   const plugin = join(dir, "plugin"), work = join(dir, "work"), tmp = join(dir, "tmp"), at = (p: string) => resolve(work, p);
-  for (const f of ["gate", "above", "overseer", "offer", "update", "carried"]) cpSync(resolve(`plugin-global/${f}.cjs`), join(plugin, `${f}.cjs`));
+  for (const f of ["gate", "memory", "above", "overseer", "offer", "update", "carried"]) cpSync(resolve(`plugin-global/${f}.cjs`), join(plugin, `${f}.cjs`));
   mkdirSync(join(plugin, "app", "dist", "cli"), { recursive: true }); mkdirSync(tmp);
   writeFileSync(join(plugin, "app", "package.json"), '{"type":"module","version":"2.3.0"}');
   writeFileSync(join(plugin, "app", "dist", "cli", "index.js"), STUB);
@@ -174,6 +174,7 @@ test("offer: memory that a sparse checkout leaves out is there: no offer, and a 
 test("offer: memory without a config.json counts, whether somebody asks, took Hunch out or left it out of a sparse checkout", (t) => {
   const { at, repo, git, work, say } = place(t); repo("shop");
   mkdirSync(join(at("shop"), ".hunch")); writeFileSync(join(at("shop"), ".hunch", "manifest.json"), '{"schema_version":1}');
+  writeFileSync(join(at("shop"), "CLAUDE.md"), "<!-- HUNCH:START — auto-generated, do not edit by hand -->\n");
   assert.equal(say(at("shop"), prompt("fix the total", "a")), "");
   assert.doesNotMatch(say(at("shop"), prompt("do I have Hunch here?", "b")), /no Hunch memory|To add it/);
   git(at("shop"), "add", "-A"); git(at("shop"), "commit", "-qm", "memory");

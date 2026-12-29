@@ -1,12 +1,11 @@
 "use strict";
 // What one project cannot see: what the projects beside it recorded about it, and that its own Hunch is out of date.
 const F = require("fs"), P = require("path"), OS = require("os");
+const { memoryIn } = require("./memory.cjs");
 const { due, versions } = require("./update.cjs");
 const { VERSION, newer } = require("./carried.cjs");
 const text = (f) => { try { return F.readFileSync(f, "utf8"); } catch { return ""; } };
 const json = (f) => { try { return JSON.parse(text(f)); } catch { return null; } };
-/** The files that mark a folder as Hunch memory, as in gate.cjs. */
-const MARKS = ["config.json", "manifest.json", "team.json"], memoryIn = (dir) => MARKS.some((f) => F.existsSync(P.join(dir, ".hunch", f)));
 const LOOK_AGAIN = 5 * 60_000, AT_ONCE = 5, EDITS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 /** A command that changes files, as far as its text tells. */
 const CHANGES = /\bgit\s+(?:-C\s+\S+\s+)?commit\b|\bsed\s+(?:-\w+\s+)*-i|\btee\s+(?!\/dev\/)|\b(?:Set|Add)-Content\b|(?<![\d&=<>-])>>?\s*(?!\/dev\/|&|\$null)[\w."'~\/$]/;
@@ -98,4 +97,4 @@ async function overseer(e, dirs) {
   const now = JSON.stringify(state); if (e.session_id && now !== before) try { F.writeFileSync(file, now, { mode: 0o600 }); } catch { /* said again */ }
   return out.filter(Boolean).join("\n\n");
 }
-module.exports = { overseer, naming, remote, workedIn, changes, MARKS, memoryIn };
+module.exports = { overseer, naming, remote, workedIn, changes };

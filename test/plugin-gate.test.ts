@@ -25,6 +25,7 @@ function place(t: { after: (f: () => void) => void }) {
   writeFileSync(join(plugin, "app", "package.json"), '{"type":"module","version":"2.3.0"}');
   writeFileSync(join(plugin, "app", "dist", "cli", "index.js"), STUB);
   writeFileSync(join(plugin, "gate.cjs"), readFileSync(resolve("plugin-global/gate.cjs")));
+  writeFileSync(join(plugin, "memory.cjs"), readFileSync(resolve("plugin-global/memory.cjs")));
   writeFileSync(join(plugin, "above.cjs"), readFileSync(resolve("plugin-global/above.cjs")));
   writeFileSync(join(plugin, "overseer.cjs"), readFileSync(resolve("plugin-global/overseer.cjs")));
   writeFileSync(join(plugin, "offer.cjs"), readFileSync(resolve("plugin-global/offer.cjs")));
@@ -173,17 +174,23 @@ test("plugin gate: a session opened through a link is the project's own, and bri
   assert.deepEqual(said(above, shell(`cat shop/src/a.js ${link}/src/a.js`)), ["shop"], "one project, one answer");
 });
 
-test("plugin gate: memory from before there was a config.json is memory, and a leftover search index is not", (t) => {
+test("plugin gate: memory from before there was a config.json is memory; a leftover search index and a separate memory repository are not", (t) => {
   const { above, plugin, env, said, at } = place(t), memory = (p: string, file: string, text = "{}") => { mkdirSync(join(at(p), ".hunch"), { recursive: true }); writeFileSync(join(at(p), ".hunch", file), text); };
-  for (const file of ["manifest.json", "team.json"]) {
+  const told = "# Shop\n<!-- HUNCH:START — auto-generated, do not edit by hand -->\n";
+  for (const file of ["team.json", "local.json", "manifest.json"]) {
     rmSync(join(at("shop"), ".hunch"), { recursive: true }); memory("shop", file);
+    if (file === "local.json") memory("shop", "manifest.json");
+    if (file === "manifest.json") writeFileSync(join(at("shop"), "AGENTS.md"), told);
     assert.deepEqual(said(above, edit(join(at("shop"), "src", "a.js"))), ["shop"], file);
     assert.deepEqual(said(at("shop"), { hook_event_name: "SessionStart", source: "startup" }), ["shop"], file);
   }
   // As a folder inside a larger checkout, too.
   mkdirSync(join(at("plain"), "inner", "src"), { recursive: true }); mkdirSync(join(at("plain"), "inner", ".hunch"));
-  writeFileSync(join(at("plain"), "inner", ".hunch", "manifest.json"), "{}"); writeFileSync(join(at("plain"), "inner", "src", "a.js"), "1\n");
+  writeFileSync(join(at("plain"), "inner", ".hunch", "manifest.json"), "{}"); writeFileSync(join(at("plain"), "inner", "CLAUDE.md"), told); writeFileSync(join(at("plain"), "inner", "src", "a.js"), "1\n");
   assert.deepEqual(said(above, edit(join(at("plain"), "inner", "src", "a.js"))), ["inner"]);
+  // The repository that keeps another project's memory apart: records and a manifest, and none of Hunch's instructions.
+  mkdirSync(join(above, "shop-memory", ".git"), { recursive: true }); memory("shop-memory", "manifest.json");
+  assert.deepEqual(said(above, edit(join(at("shop-memory"), ".hunch", "manifest.json"))), []);
   memory("plain", "hunch.sqlite", "");
   assert.deepEqual(said(above, edit(join(at("plain"), "src", "a.js"))), []);
   writeFileSync(join(at("shop"), ".hunch-removed"), "no\n");

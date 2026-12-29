@@ -3,7 +3,8 @@
 // A project without Hunch memory: asked about once, yes or no. A no is kept in the project itself, because a cloud
 // session starts on a machine that knows nothing; who brings Hunch up later can still say yes.
 const F = require("fs"), P = require("path"), OS = require("os"), { spawnSync } = require("child_process");
-const { remote, workedIn, changes, MARKS, memoryIn } = require("./overseer.cjs");
+const { remote, workedIn, changes } = require("./overseer.cjs");
+const { marked, memoryIn } = require("./memory.cjs");
 const { run: hunch, machine } = require("./carried.cjs");
 const OFF = ".hunch-removed", ANSWERS = "asked-to-add.json";
 const text = (f) => { try { return F.readFileSync(f, "utf8"); } catch { return ""; } };
@@ -30,7 +31,8 @@ function known(dir) {
 const leftOut = (dir) => {
   if (memoryIn(dir)) return false;
   const git = (...a) => (spawnSync("git", ["-C", dir, ...a], { encoding: "utf8", windowsHide: true, timeout: 3000 }).stdout ?? "").trim();
-  return git("config", "--bool", "core.sparseCheckout") === "true" && !!git("ls-tree", "--name-only", "HEAD", "--", ...MARKS.map((f) => `.hunch/${f}`));
+  if (git("config", "--bool", "core.sparseCheckout") !== "true") return false;
+  const held = new Set(git("ls-tree", "--name-only", "HEAD", "--", ".hunch/").split("\n")); return marked(dir, (f) => held.has(`.hunch/${f}`));
 };
 /** Setting up over it would replace the team's memory by an empty one. */
 const bringIn = (dir) => { for (const a of [[".hunch", ".claude"], [".hunch"]]) { if (spawnSync("git", ["-C", dir, "sparse-checkout", "add", ...a], { encoding: "utf8", windowsHide: true, timeout: 60000 }).status === 0 && !leftOut(dir)) return true; } return false; };
