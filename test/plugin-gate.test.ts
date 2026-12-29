@@ -123,8 +123,10 @@ test("plugin gate: from above the projects each call names its project, and that
   const { above, plugin, env, at } = place(t);
   // The repository that keeps shop's memory apart lies beside it, and is not offered.
   mkdirSync(join(above, "shop-memory", ".git"), { recursive: true }); mkdirSync(join(above, "shop-memory", ".hunch")); writeFileSync(join(above, "shop-memory", ".hunch", "manifest.json"), "{}");
+  // A project whose Hunch can't start comes first, and the others keep their tools.
+  mkdirSync(join(above, "broken", ".git"), { recursive: true }); mkdirSync(join(above, "broken", ".hunch")); writeFileSync(join(above, "broken", ".hunch", "config.json"), "{}");
   // A stand-in server that says where it runs; it stops when asked to, as a crashed one would.
-  writeFileSync(join(plugin, "app", "dist", "cli", "index.js"), `import { basename } from "node:path"; import { createInterface } from "node:readline";
+  writeFileSync(join(plugin, "app", "dist", "cli", "index.js"), `import { basename } from "node:path"; import { createInterface } from "node:readline"; if (basename(process.cwd()) === "broken") process.exit(1);
 createInterface({ input: process.stdin }).on("line", (l) => { const m = JSON.parse(l); if (m.id === undefined) return; if (m.params?.arguments?.target === "crash") process.exit(1);
   const tool = (name) => ({ name, inputSchema: { type: "object", properties: { target: { type: "string" }, cwd: { type: "string" } }, required: ["target"] } });
   const result = m.method === "tools/list" ? { tools: [tool("hunch_why"), tool("hunch_compare")] } : m.method === "tools/call" ? { content: [{ type: "text", text: basename(process.cwd()) + " " + JSON.stringify(m.params.arguments) }] } : {};
@@ -136,10 +138,10 @@ createInterface({ input: process.stdin }).on("line", (l) => { const m = JSON.par
   c.stdout.on("data", (d) => { left += d; const all = left.split("\n"); left = all.pop()!; for (const l of all) { const m = JSON.parse(l); answers.get(m.id)?.(m); } });
   const ask = (method: string, params: object = {}) => new Promise<any>((ok) => { answers.set(++n, ok); c.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: n, method, params })}\n`); });
   const why = async (args: object) => (await ask("tools/call", { name: "hunch_why", arguments: args }));
-  assert.match((await ask("initialize", { protocolVersion: "2025-06-18" })).result.instructions, /my site, shop|shop, my site/);
+  assert.match((await ask("initialize", { protocolVersion: "2025-06-18" })).result.instructions, /my site, shop/);
   const { tools } = (await ask("tools/list")).result;
   assert.deepEqual(tools.map((x: any) => x.name), ["hunch_why"]);
-  assert.deepEqual([...tools[0].inputSchema.properties.cwd.enum].sort(), ["my site", "shop"]);
+  assert.deepEqual([...tools[0].inputSchema.properties.cwd.enum].sort(), ["broken", "my site", "shop"]);
   assert.deepEqual(tools[0].inputSchema.required, ["target", "cwd"]);
   assert.equal((await why({ target: "a", cwd: "shop" })).result.content[0].text, 'shop {"target":"a"}');
   assert.equal((await why({ target: "a", cwd: join(at("my site"), "src") })).result.content[0].text, 'my site {"target":"a"}');
@@ -182,6 +184,7 @@ test("plugin gate: memory from before there was a config.json is memory; a lefto
   for (const file of ["team.json", "local.json", "manifest.json"]) {
     rmSync(join(at("shop"), ".hunch"), { recursive: true }); // rmSync-ok: each kind of memory is tried on its own
     memory("shop", file, file === "local.json" ? '{"privateDir":"../shop-memory/.hunch"}' : "{}");
+    if (file === "local.json") memory("shop", "manifest.json");
     if (file === "manifest.json") writeFileSync(join(at("shop"), "AGENTS.md"), told);
     assert.deepEqual(said(above, edit(join(at("shop"), "src", "a.js"))), ["shop"], file);
     assert.deepEqual(said(at("shop"), { hook_event_name: "SessionStart", source: "startup" }), ["shop"], file);

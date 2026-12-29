@@ -9,6 +9,6 @@ const connected = (dir) => { try { const to = JSON.parse(F.readFileSync(P.join(d
 /** A project without a config.json may have a manifest only, and so has the separate repository that keeps another
  *  project's memory. Only the project has Hunch's instructions, or is connected to such a repository.
  *  `has` says whether .hunch holds a file. A search index alone is a leftover. */
-const marked = (dir, has) => has("config.json") || has("team.json") || connected(dir) || (has("manifest.json") && told(dir));
+const marked = (dir, has) => has("config.json") || has("team.json") || (has("manifest.json") && (connected(dir) || told(dir)));
 const memoryIn = (dir) => marked(dir, (f) => F.existsSync(P.join(dir, ".hunch", f)));
 module.exports = { marked, memoryIn };

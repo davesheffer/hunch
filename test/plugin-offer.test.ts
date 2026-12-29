@@ -165,6 +165,9 @@ test("offer: memory that a sparse checkout leaves out is there: no offer, and a 
   git(work, "clone", "-q", "--sparse", at("up"), "shop"); git(at("shop"), "remote", "remove", "origin");
   assert.equal(say(at("shop"), prompt("fix the total")), "");
   assert.match(say(at("shop"), prompt("does this project have hunch?")), /it has Hunch memory, which this sparse checkout leaves out/);
+  // Connected to a separate repository on this machine, the project's own memory is still left out.
+  mkdirSync(join(at("shop"), ".hunch"), { recursive: true }); writeFileSync(join(at("shop"), ".hunch", "local.json"), '{"privateDir":"../shop-memory/.hunch"}');
+  assert.match(say(at("shop"), prompt("does this project have hunch?", "connected")), /which this sparse checkout leaves out/);
   assert.equal(settle("no", "shop").status, 1);
   const yes = settle("add", "shop");
   assert.equal(yes.status, 0, yes.stderr);
