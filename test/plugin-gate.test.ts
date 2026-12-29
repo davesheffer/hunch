@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { cleanupDir } from "./helpers.js";
@@ -25,6 +25,7 @@ function place(t: { after: (f: () => void) => void }) {
   writeFileSync(join(plugin, "app", "package.json"), '{"type":"module","version":"2.3.0"}');
   writeFileSync(join(plugin, "app", "dist", "cli", "index.js"), STUB);
   writeFileSync(join(plugin, "gate.cjs"), readFileSync(resolve("plugin-global/gate.cjs")));
+  writeFileSync(join(plugin, "memory.cjs"), readFileSync(resolve("plugin-global/memory.cjs")));
   writeFileSync(join(plugin, "above.cjs"), readFileSync(resolve("plugin-global/above.cjs")));
   writeFileSync(join(plugin, "overseer.cjs"), readFileSync(resolve("plugin-global/overseer.cjs")));
   writeFileSync(join(plugin, "offer.cjs"), readFileSync(resolve("plugin-global/offer.cjs")));
@@ -120,8 +121,12 @@ test("plugin gate: its server has the tools of the project it starts in, none be
 
 test("plugin gate: from above the projects each call names its project, and that one's server answers", { timeout: 120_000 }, async (t) => {
   const { above, plugin, env, at } = place(t);
+  // The repository that keeps shop's memory apart lies beside it, and is not offered.
+  mkdirSync(join(above, "shop-memory", ".git"), { recursive: true }); mkdirSync(join(above, "shop-memory", ".hunch")); writeFileSync(join(above, "shop-memory", ".hunch", "manifest.json"), "{}");
+  // A project whose Hunch can't start comes first, and the others keep their tools.
+  mkdirSync(join(above, "broken", ".git"), { recursive: true }); mkdirSync(join(above, "broken", ".hunch")); writeFileSync(join(above, "broken", ".hunch", "config.json"), "{}");
   // A stand-in server that says where it runs; it stops when asked to, as a crashed one would.
-  writeFileSync(join(plugin, "app", "dist", "cli", "index.js"), `import { basename } from "node:path"; import { createInterface } from "node:readline";
+  writeFileSync(join(plugin, "app", "dist", "cli", "index.js"), `import { basename } from "node:path"; import { createInterface } from "node:readline"; if (basename(process.cwd()) === "broken") process.exit(1);
 createInterface({ input: process.stdin }).on("line", (l) => { const m = JSON.parse(l); if (m.id === undefined) return; if (m.params?.arguments?.target === "crash") process.exit(1);
   const tool = (name) => ({ name, inputSchema: { type: "object", properties: { target: { type: "string" }, cwd: { type: "string" } }, required: ["target"] } });
   const result = m.method === "tools/list" ? { tools: [tool("hunch_why"), tool("hunch_compare")] } : m.method === "tools/call" ? { content: [{ type: "text", text: basename(process.cwd()) + " " + JSON.stringify(m.params.arguments) }] } : {};
@@ -133,10 +138,10 @@ createInterface({ input: process.stdin }).on("line", (l) => { const m = JSON.par
   c.stdout.on("data", (d) => { left += d; const all = left.split("\n"); left = all.pop()!; for (const l of all) { const m = JSON.parse(l); answers.get(m.id)?.(m); } });
   const ask = (method: string, params: object = {}) => new Promise<any>((ok) => { answers.set(++n, ok); c.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: n, method, params })}\n`); });
   const why = async (args: object) => (await ask("tools/call", { name: "hunch_why", arguments: args }));
-  assert.match((await ask("initialize", { protocolVersion: "2025-06-18" })).result.instructions, /my site, shop|shop, my site/);
+  assert.match((await ask("initialize", { protocolVersion: "2025-06-18" })).result.instructions, /my site, shop/);
   const { tools } = (await ask("tools/list")).result;
   assert.deepEqual(tools.map((x: any) => x.name), ["hunch_why"]);
-  assert.deepEqual([...tools[0].inputSchema.properties.cwd.enum].sort(), ["my site", "shop"]);
+  assert.deepEqual([...tools[0].inputSchema.properties.cwd.enum].sort(), ["broken", "my site", "shop"]);
   assert.deepEqual(tools[0].inputSchema.required, ["target", "cwd"]);
   assert.equal((await why({ target: "a", cwd: "shop" })).result.content[0].text, 'shop {"target":"a"}');
   assert.equal((await why({ target: "a", cwd: join(at("my site"), "src") })).result.content[0].text, 'my site {"target":"a"}');
@@ -171,4 +176,38 @@ test("plugin gate: a session opened through a link is the project's own, and bri
   assert.deepEqual(said(link, edit(join(at("shop"), "src", "a.js"))), [], "the project's own hook speaks");
   assert.deepEqual(said(at("shop"), edit(join(link, "src", "a.js"))), []);
   assert.deepEqual(said(above, shell(`cat shop/src/a.js ${link}/src/a.js`)), ["shop"], "one project, one answer");
+});
+
+test("plugin gate: memory from before there was a config.json is memory; a leftover search index and a separate memory repository are not", (t) => {
+  const { above, plugin, env, said, at } = place(t), memory = (p: string, file: string, text = "{}") => { mkdirSync(join(at(p), ".hunch"), { recursive: true }); writeFileSync(join(at(p), ".hunch", file), text); };
+  const told = "# Shop\n<!-- HUNCH:START — auto-generated, do not edit by hand -->\n";
+  for (const file of ["team.json", "local.json", "manifest.json"]) {
+    rmSync(join(at("shop"), ".hunch"), { recursive: true }); // rmSync-ok: each kind of memory is tried on its own
+    memory("shop", file, file === "local.json" ? '{"privateDir":"../shop-memory/.hunch"}' : "{}");
+    if (file === "local.json") memory("shop", "manifest.json");
+    if (file === "manifest.json") writeFileSync(join(at("shop"), "AGENTS.md"), told);
+    assert.deepEqual(said(above, edit(join(at("shop"), "src", "a.js"))), ["shop"], file);
+    assert.deepEqual(said(at("shop"), { hook_event_name: "SessionStart", source: "startup" }), ["shop"], file);
+  }
+  // As a folder inside a larger checkout, too.
+  mkdirSync(join(at("plain"), "inner", "src"), { recursive: true }); mkdirSync(join(at("plain"), "inner", ".hunch"));
+  writeFileSync(join(at("plain"), "inner", ".hunch", "manifest.json"), "{}"); writeFileSync(join(at("plain"), "inner", "CLAUDE.md"), told); writeFileSync(join(at("plain"), "inner", "src", "a.js"), "1\n");
+  assert.deepEqual(said(above, edit(join(at("plain"), "inner", "src", "a.js"))), ["inner"]);
+  // The repository that keeps another project's memory apart: records and a manifest, and none of Hunch's instructions.
+  mkdirSync(join(above, "shop-memory", ".git"), { recursive: true }); memory("shop-memory", "manifest.json");
+  assert.deepEqual(said(above, edit(join(at("shop-memory"), ".hunch", "manifest.json"))), []);
+  memory("shop-memory", "local.json", '{"firmness":"advisory"}');
+  assert.deepEqual(said(above, edit(join(at("shop-memory"), ".hunch", "manifest.json"))), [], "a setting made there changes nothing");
+  // The same inside the project, where `hunch private` puts it by default.
+  mkdirSync(join(at("shop"), ".hunch-private", ".git"), { recursive: true }); mkdirSync(join(at("shop"), ".hunch-private", ".hunch"));
+  writeFileSync(join(at("shop"), ".hunch-private", ".hunch", "manifest.json"), "{}");
+  assert.deepEqual(said(above, edit(join(at("shop"), ".hunch-private", ".hunch", "manifest.json"))), []);
+  memory("plain", "hunch.sqlite", "");
+  assert.deepEqual(said(above, edit(join(at("plain"), "src", "a.js"))), []);
+  writeFileSync(join(at("shop"), ".hunch-removed"), "no\n");
+  assert.deepEqual(said(above, edit(join(at("shop"), "src", "a.js"))), [], "taken out stays taken out");
+  rmSync(join(at("shop"), ".hunch-removed"));
+  // The project's own server starts as well.
+  const r = spawnSync(process.execPath, [join(plugin, "gate.cjs"), "mcp"], { cwd: at("shop"), encoding: "utf8", env: { ...env, CLAUDE_PROJECT_DIR: at("shop") }, input: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n' });
+  assert.match(r.stdout, /SERVER shop/);
 });

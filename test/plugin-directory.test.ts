@@ -22,7 +22,7 @@ const MiB = 1024 * 1024;
 
 test("plugin directory: it builds into a new folder and never writes over one", () => {
   assert.equal(built.status, 0, built.stderr);
-  assert.deepEqual(readdirSync(out).sort(), [".claude-plugin", ".mcp.json", "LICENSE", "NOTICE", "README.md", "THIRD-PARTY-LICENSES.txt", "above.cjs", "app", "carried.cjs", "gate.cjs", "hooks", "offer.cjs", "overseer.cjs", "update.cjs"]);
+  assert.deepEqual(readdirSync(out).sort(), [".claude-plugin", ".mcp.json", "LICENSE", "NOTICE", "README.md", "THIRD-PARTY-LICENSES.txt", "above.cjs", "app", "carried.cjs", "gate.cjs", "hooks", "memory.cjs", "offer.cjs", "overseer.cjs", "update.cjs"]);
   assert.match(build(out).stderr, /exists already/);
 });
 

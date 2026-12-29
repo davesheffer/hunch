@@ -16,6 +16,7 @@ function place(t: { after: (f: () => void) => void }) {
   const plugin = join(dir, "plugin"), work = join(dir, "work"), tmp = join(dir, "tmp");
   const put = (file: string, text: string | object) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, typeof text === "string" ? text : JSON.stringify(text)); };
   cpSync(resolve("plugin-global/gate.cjs"), join(plugin, "gate.cjs"));
+  cpSync(resolve("plugin-global/memory.cjs"), join(plugin, "memory.cjs"));
   cpSync(resolve("plugin-global/overseer.cjs"), join(plugin, "overseer.cjs"));
   cpSync(resolve("plugin-global/offer.cjs"), join(plugin, "offer.cjs"));
   cpSync(resolve("plugin-global/update.cjs"), join(plugin, "update.cjs"));
@@ -153,4 +154,23 @@ test("overseer: an outdated Hunch of a project is asked about once, on an edit, 
   assert.match(say(at("orders-api"), on("Edit", "src/a.js")), /2\.0\.3, and 2\.2\.0 is out/);
   for (const p of ["fresh-one", "bare-one"]) assert.doesNotMatch(say(at(p), on("Edit", "src/a.js")), /is out/);
   assert.ok(existsSync(join(tmp, "cache", "hunch", "asked-to-update.json")));
+});
+
+test("overseer: a project beside whose memory has no config.json is heard too", (t) => {
+  const { at, repo, decide, say, put } = place(t);
+  repo("billing-api", "acme", false); repo("billing-web", "acme", false);
+  put(join(at("billing-api"), ".hunch", "manifest.json"), {}); put(join(at("billing-api"), "CLAUDE.md"), "<!-- HUNCH:START — auto-generated, do not edit by hand -->\n");
+  decide(join(at("billing-api"), ".hunch"), "dec_cents", "Amounts are whole cents; billing-web divides by 100.");
+  assert.match(say(at("billing-web"), on("Read", "src/a.js")), /billing-api decided: Amounts are whole cents/);
+});
+
+test("overseer: the repository that keeps a project's memory apart is no project of its own", (t) => {
+  const { at, repo, decide, say, put } = place(t), store = join(at("orders-memory"), ".hunch");
+  repo("orders-web", "acme"); repo("orders-api", "acme"); repo("orders-memory", "acme", false);
+  put(join(at("orders-api"), ".hunch", "local.json"), { privateDir: store, mode: "private" }); put(join(store, "manifest.json"), {}); put(join(store, "local.json"), { firmness: "advisory" });
+  decide(store, "dec_apart", "orders-web never shows the margin that orders-api sends.");
+  const heard = say(at("orders-web"), on("Edit", "src/a.js"));
+  assert.equal(heard.match(/dec_apart/g)?.length, 1, "once, from the project it belongs to");
+  assert.match(heard, /orders-api decided/); assert.match(heard, /don't copy it into orders-web's files or commits/);
+  assert.doesNotMatch(say(at("orders-api"), on("Edit", "src/a.js", "own")), /dec_apart/, "its own memory is not a neighbour's");
 });

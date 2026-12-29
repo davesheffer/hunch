@@ -19,7 +19,7 @@ function place(t: { after: (f: () => void) => void }) {
   const dir = mkdtempSync(join(tmpdir(), "hunch-plugin-update-")); tidyUp(t, dir);
   const plugin = join(dir, "plugin"), tmp = join(dir, "tmp"), bin = join(dir, "bin"), log = join(dir, "run.log"), at = (p: string) => join(dir, "work", p);
   const put = (file: string, text: string | object) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, typeof text === "string" ? text : `${JSON.stringify(text, null, 2)}\n`); };
-  for (const f of ["gate", "above", "overseer", "offer", "update", "carried"]) cpSync(resolve(`plugin-global/${f}.cjs`), join(plugin, `${f}.cjs`));
+  for (const f of ["gate", "memory", "above", "overseer", "offer", "update", "carried"]) cpSync(resolve(`plugin-global/${f}.cjs`), join(plugin, `${f}.cjs`));
   put(join(plugin, "app", "package.json"), '{"type":"module","version":"2.3.0"}'); put(join(plugin, "app", "dist", "cli", "index.js"), STUB);
   put(join(bin, "npm.js"), NPM); put(join(bin, "npm"), `#!/bin/sh\nexec "${process.execPath}" "${join(bin, "npm.js")}" "$@"\n`); chmodSync(join(bin, "npm"), 0o755); put(join(bin, "npm.cmd"), `@"${process.execPath}" "${join(bin, "npm.js")}" %*\r\n`); put(log, ""); mkdirSync(tmp);
   const path = Object.keys(process.env).find((k) => k.toLowerCase() === "path")!;

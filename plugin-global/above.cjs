@@ -35,7 +35,8 @@ function above(app, read, inside) {
     if (m.method === "ping") return { result: {} };
     if (m.method === "tools/list") {
       look(); if (!dirs.length) return { result: { tools: [] } };
-      const r = await at(dirs[0]).ask("tools/list", {}); if (r.error) return r;
+      // The tools are the same in every project. One whose Hunch can't start doesn't take them from the others.
+      let r; for (const d of dirs) { r = await at(d).ask("tools/list", {}); if (!r.error) break; } if (r.error) return r;
       return { result: { tools: r.result.tools.filter((t) => TOOLS.has(t.name)).map((t) => (inside ? t : { ...t, inputSchema: { ...t.inputSchema, properties: { ...t.inputSchema.properties, cwd: { type: "string", enum: names, description: "the project" } }, required: [...new Set([...(t.inputSchema.required ?? []), "cwd"])] } })) } };
     }
     if (m.method === "tools/call") {

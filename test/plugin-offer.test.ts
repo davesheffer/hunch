@@ -21,7 +21,7 @@ function place(t: { after: (f: () => void) => void }) {
   const dir = mkdtempSync(join(tmpdir(), "hunch-removeder-"));
   tidyUp(t, dir);
   const plugin = join(dir, "plugin"), work = join(dir, "work"), tmp = join(dir, "tmp"), at = (p: string) => resolve(work, p);
-  for (const f of ["gate", "above", "overseer", "offer", "update", "carried"]) cpSync(resolve(`plugin-global/${f}.cjs`), join(plugin, `${f}.cjs`));
+  for (const f of ["gate", "memory", "above", "overseer", "offer", "update", "carried"]) cpSync(resolve(`plugin-global/${f}.cjs`), join(plugin, `${f}.cjs`));
   mkdirSync(join(plugin, "app", "dist", "cli"), { recursive: true }); mkdirSync(tmp);
   writeFileSync(join(plugin, "app", "package.json"), '{"type":"module","version":"2.3.0"}');
   writeFileSync(join(plugin, "app", "dist", "cli", "index.js"), STUB);
@@ -165,8 +165,24 @@ test("offer: memory that a sparse checkout leaves out is there: no offer, and a 
   git(work, "clone", "-q", "--sparse", at("up"), "shop"); git(at("shop"), "remote", "remove", "origin");
   assert.equal(say(at("shop"), prompt("fix the total")), "");
   assert.match(say(at("shop"), prompt("does this project have hunch?")), /it has Hunch memory, which this sparse checkout leaves out/);
+  // Connected to a separate repository on this machine, the project's own memory is still left out.
+  mkdirSync(join(at("shop"), ".hunch"), { recursive: true }); writeFileSync(join(at("shop"), ".hunch", "local.json"), '{"privateDir":"../shop-memory/.hunch"}');
+  assert.match(say(at("shop"), prompt("does this project have hunch?", "connected")), /which this sparse checkout leaves out/);
   assert.equal(settle("no", "shop").status, 1);
   const yes = settle("add", "shop");
   assert.equal(yes.status, 0, yes.stderr);
   assert.equal(readFileSync(join(at("shop"), ".hunch", "config.json"), "utf8"), '{"team":1}');
+});
+
+test("offer: memory without a config.json counts, whether somebody asks, took Hunch out or left it out of a sparse checkout", (t) => {
+  const { at, repo, git, work, say } = place(t); repo("shop");
+  mkdirSync(join(at("shop"), ".hunch")); writeFileSync(join(at("shop"), ".hunch", "manifest.json"), '{"schema_version":1}');
+  writeFileSync(join(at("shop"), "CLAUDE.md"), "<!-- HUNCH:START — auto-generated, do not edit by hand -->\n");
+  assert.equal(say(at("shop"), prompt("fix the total", "a")), "");
+  assert.doesNotMatch(say(at("shop"), prompt("do I have Hunch here?", "b")), /no Hunch memory|To add it/);
+  git(at("shop"), "add", "-A"); git(at("shop"), "commit", "-qm", "memory");
+  git(work, "clone", "-q", "--sparse", at("shop"), "part");
+  assert.match(say(at("part"), prompt("does this project have hunch?", "c")), /it has Hunch memory, which this sparse checkout leaves out/);
+  writeFileSync(join(at("shop"), ".hunch-removed"), "Hunch was removed from this repository on purpose (`hunch uninstall`, 2026-01-02).\n");
+  assert.match(say(at("shop"), prompt("add hunch back", "d")), /its memory is still there and comes back/);
 });

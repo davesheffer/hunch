@@ -1,6 +1,7 @@
 "use strict";
 // Finds the project a hook event is about and runs Hunch there. Where no project has Hunch memory it ends at once.
 const F = require("fs"), P = require("path"), OS = require("os");
+const { memoryIn } = require("./memory.cjs");
 const APP = P.join(__dirname, "app", "dist", "cli", "index.js"), mode = process.argv[2];
 const stat = (f) => { try { return F.statSync(f); } catch { return null; } };
 const isDir = (f) => !!stat(f)?.isDirectory();
@@ -8,12 +9,12 @@ const json = (f) => { try { return JSON.parse(F.readFileSync(f, "utf8").replace(
 /** The checkout around a folder, with or without Hunch memory. */
 const around = (dir) => {
   for (let d = P.resolve(dir); ; d = P.dirname(d)) {
-    if (stat(P.join(d, ".hunch", "config.json")) || stat(P.join(d, ".git"))) return d;
+    if (memoryIn(d) || stat(P.join(d, ".git"))) return d;
     if (P.dirname(d) === d || d === OS.homedir()) return null;
   }
 };
 /** `hunch uninstall` keeps the memory and leaves the marker: Hunch is out there, until somebody asks for it. */
-const hasMemory = (dir) => !!dir && !!stat(P.join(dir, ".hunch", "config.json")) && !stat(P.join(dir, ".hunch-removed"));
+const hasMemory = (dir) => !!dir && memoryIn(dir) && !stat(P.join(dir, ".hunch-removed"));
 /** One folder has several names: through a link, or with another case on Windows. */
 const real = (dir) => { try { const r = F.realpathSync.native(dir); return process.platform === "win32" ? r.toLowerCase() : r; } catch { return dir; } };
 const same = (a, b) => !!a && !!b && (a === b || real(a) === real(b));
