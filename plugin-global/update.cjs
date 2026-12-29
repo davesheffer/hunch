@@ -12,6 +12,8 @@ const command = (what, dir) => `node "${P.join(__dirname, "gate.cjs").replace(/\
 const FILE = "always-update.json", TRIED = "asked-to-update.json";
 /** Said on this machine for every project, or kept in this one, which is all a new cloud machine can know. */
 const isAlways = (dir) => json(config(dir))?.update === "always" || !!json(machine(FILE))?.on;
+/** Keeps "always" in the project, in the config file it has. One without gets it from the setup, which writes its own settings first. */
+function remember(dir) { const c = json(config(dir)); if (c && typeof c === "object" && !Array.isArray(c) && c.update !== "always") save(config(dir), `${JSON.stringify({ ...c, update: "always" }, null, 2)}\n`); }
 const NOT_HERE = /^(?:main|master|prod|production|live|stage|staging|preprod|pre-production|uat|(?:release|releases|deploy|hotfix)\/.+)$/i;
 
 const NAME = "@davesheffer/hunch";
@@ -66,20 +68,18 @@ async function update(what, given) {
   if (!F.existsSync(P.join(dir, ".git"))) { console.error(`${dir} is not the top folder of a git project.`); return 1; }
   if (!F.existsSync(P.join(dir, ".hunch"))) { console.error(`${name} has no Hunch yet. To add it: \`${command("add", dir)}\`, once the user wants it.`); return 1; }
   const git = gitIn(dir), before = changed(git, dir); if (!before) { console.error("git can't read this project."); return 1; }
-  if (what === "always") {
-    save(machine(FILE), JSON.stringify({ on: new Date().toISOString().slice(0, 10) }));
-    const c = json(config(dir)); if (c && typeof c === "object" && !Array.isArray(c) && c.update !== "always") save(config(dir), `${JSON.stringify({ ...c, update: "always" }, null, 2)}\n`);
-  }
-  const told = what === "always" ? "From now on every project they work in on this computer is updated like this. This project remembers it too, for cloud sessions and for teammates who use the plugin." : "";
+  if (what === "always") { save(machine(FILE), JSON.stringify({ on: new Date().toISOString().slice(0, 10) })); remember(dir); }
+  const told = () => what === "always" ? `From now on every project they work in on this computer is updated like this.${json(config(dir))?.update === "always" ? " This project remembers it too, for cloud sessions and for teammates who use the plugin." : ""}` : "";
   const own = versions(dir).pop(), dep = dependency(dir);
-  if (newer(own, version)) { say(`${name} already has Hunch ${own}, which is newer than the ${version} in this plugin. Nothing was changed.`, told); return 0; }
-  if (dep && dep.version !== version) { say(`${name} has Hunch in its package.json, so its package manager updates it. In ${dir} run \`${packageCommand(dir, dep.list)}\`, and after that \`${command("update", dir)}\`, which brings the rest to the same version. If the first one fails, change nothing more and tell the user.`, told); return 0; }
+  if (newer(own, version)) { say(`${name} already has Hunch ${own}, which is newer than the ${version} in this plugin. Nothing was changed.`, told()); return 0; }
+  if (dep && dep.version !== version) { say(`${name} has Hunch in its package.json, so its package manager updates it. In ${dir} run \`${packageCommand(dir, dep.list)}\`, and after that \`${command(what, dir)}\`, which brings the rest to the same version. If the first one fails, change nothing more and tell the user.`, told()); return 0; }
   // The new version updates the project: what an old one gets wrong about updating no longer matters.
   let r = hunch(dir, "integrations", "repair-pins");
   // Its records stay in their format until a person decides: the whole team shares them.
   const format = String(r.stdout ?? "").split("\n").find((l) => l.includes("hunch migrate")) ?? "", later = format && `It also said: "${format.trim()}" Tell the user, and don't run it without their yes.`;
   // "Always" is a yes to all of it: what an older setup never had, for an assistant or in this clone, is added too.
   if (r.status === 0 && isAlways(dir)) r = hunch(dir, "init", "--all-assistants");
+  if (r.status === 0 && what === "always") remember(dir);
   const after = changed(git, dir) ?? new Map(), files = [...after].filter(([p, h]) => before.get(p) !== h).map(([p]) => p), list = files.length ? `It changed: ${files.slice(0, 20).join(", ")}${files.length > 20 ? ` and ${files.length - 20} more` : ""}.` : "";
   if (r.status !== 0) {
     // Not again by itself for this version: a person has to look first.
@@ -91,11 +91,11 @@ async function update(what, given) {
   const mine = files.filter((p) => before.has(p)), why = dep && before.has("package.json") ? "package.json and the lock file changed with it" : mine.length ? `${mine.join(", ")} already had unsaved changes` : heldBack(git, dir);
   if (!why) {
     const done = git("add", "--", ...files).ok ? git("commit", "-q", "-m", `Update Hunch to ${version}`, "--", ...files) : { ok: false, err: "git add failed" };
-    if (done.ok) { say(`Hunch updated to ${version} in ${name}, in a commit of its own; nothing was pushed. Tell the user in one line: "Hunch updated to ${version}".`, later, told, `If they don't want this any more: \`${command("ask", dir)}\``); return 0; }
+    if (done.ok) { say(`Hunch updated to ${version} in ${name}, in a commit of its own; nothing was pushed. Tell the user in one line: "Hunch updated to ${version}".`, later, told(), `If they don't want this any more: \`${command("ask", dir)}\``); return 0; }
     git("reset", "-q", "--", ...files);
-    say(`Hunch updated to ${version} in ${name}, but git refused the commit: ${done.err.slice(-600) || "no reason given"}`, `${list} Tell the user in one line; the files can go along with the next commit.`, later, told); return 0;
+    say(`Hunch updated to ${version} in ${name}, but git refused the commit: ${done.err.slice(-600) || "no reason given"}`, `${list} Tell the user in one line; the files can go along with the next commit.`, later, told()); return 0;
   }
-  say(`Hunch updated to ${version} in ${name}. No commit of its own, because ${why}: let the files go along with the next commit.`, `${list} Tell the user in one line.`, later, told); return 0;
+  say(`Hunch updated to ${version} in ${name}. No commit of its own, because ${why}: let the files go along with the next commit.`, `${list} Tell the user in one line.`, later, told()); return 0;
 }
 /** What to tell the assistant about a project whose own Hunch is behind the one in this plugin; empty when nothing is to be said. */
 async function due(dir, mine, nobody, remote) {

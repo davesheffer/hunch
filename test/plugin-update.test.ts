@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { tidyUp } from "./fixtures.js";
@@ -10,6 +10,7 @@ import { tidyUp } from "./fixtures.js";
 const STUB = `import * as fs from "node:fs"; const a = process.argv.slice(2); if (!["integrations", "init"].includes(a[0])) process.stdin.resume(); else {
 fs.appendFileSync(process.env.RUN_LOG, a.join(" ") + "\\n"); const f = ".claude/settings.json"; if (fs.existsSync(f)) fs.writeFileSync(f, fs.readFileSync(f, "utf8").replace(/(davesheffer\\/hunch@)\\d+\\.\\d+\\.\\d+/g, (_, at) => at + "2.3.0"));
 fs.mkdirSync("node_modules/x", { recursive: true }); fs.writeFileSync("node_modules/x/y.js", ""); fs.mkdirSync(".claude/commands", { recursive: true }); fs.writeFileSync(".claude/commands/sync.md", "2.3.0");
+if (a[0] === "init" && !fs.existsSync(".hunch/config.json")) fs.writeFileSync(".hunch/config.json", '{"firmness":"advisory"}');
 if (process.env.OLD_FORMAT && a[0] === "integrations") console.log("The memory is in an older format (v1). To bring it up: hunch migrate");
 if (process.env.UPDATE_FAILS) { console.log("CI workflow not updated: it was changed by hand"); process.exit(1); } }`;
 // The project's package manager is for the assistant to run, in the open. One that the plugin calls says so in a file.
@@ -67,6 +68,21 @@ test("update: a new cloud machine knows it from the project, and it can be taken
   assert.deepEqual(JSON.parse(readFileSync(join(at("shop"), ".hunch", "config.json"), "utf8")), { other: 1 });
   assert.match(say("shop", "d", cloud), /yes, no, or always/);
   assert.equal(git("shop", "log", "--format=%s"), "a");
+});
+
+test("update: always is kept in a project that had no config.json, and nothing says so where it is not", (t) => {
+  const { at, put, git, repo, run } = place(t);
+  const older = (p: string) => { repo(p); unlinkSync(join(at(p), ".hunch", "config.json")); put(join(at(p), ".hunch", "manifest.json"), {}); git(p, "add", "-A"); git(p, "commit", "-qm", "b"); };
+  older("shop"); older("site"); const config = (p: string) => join(at(p), ".hunch", "config.json");
+  const r = run("always", "shop"); assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /in a commit of its own[^]*This project remembers it too/);
+  assert.deepEqual(JSON.parse(readFileSync(config("shop"), "utf8")), { firmness: "advisory", update: "always" }, "beside what the setup wrote");
+  assert.match(git("shop", "show", "--name-only", "--format="), /^\.hunch\/config\.json$/m); assert.equal(git("shop", "status", "--porcelain"), "?? node_modules/");
+  // Its package manager goes first, so nothing is written here yet.
+  put(join(at("site"), "package.json"), { devDependencies: { "@davesheffer/hunch": "2.1.0" } });
+  const later = run("always", "site").stdout; assert.match(later, /package manager updates it[^]*every project they work in/); assert.doesNotMatch(later, /remembers it too/); assert.equal(existsSync(config("site")), false);
+  put(join(at("site"), "package.json"), { devDependencies: { "@davesheffer/hunch": "2.3.0" } });
+  const then = /after that `node ".*gate\.cjs" (\w+) "/.exec(later)![1]!; assert.match(run(then, "site").stdout, /This project remembers it too/, "the command it names finishes the job");
+  assert.equal(JSON.parse(readFileSync(config("site"), "utf8")).update, "always");
 });
 
 test("update: the person's unfinished work is never committed", (t) => {
@@ -128,7 +144,7 @@ test("update: a project that has Hunch as a dependency is updated by its own pac
   ] as const) {
     repo(name); dependency(name, list, "2.1.0"); put(join(at(name), lock), "{}"); git(name, "add", "-A"); git(name, "commit", "-qm", "b");
     const r = run("always", name); assert.equal(r.status, 0, r.stderr);
-    assert.ok(r.stdout.includes(`run \`${command}\``), r.stdout); assert.match(r.stdout, /and after that `node ".*gate\.cjs" update/); assert.equal(ran(), "");
+    assert.ok(r.stdout.includes(`run \`${command}\``), r.stdout); assert.match(r.stdout, /and after that `node ".*gate\.cjs" always/); assert.equal(ran(), "");
     assert.match(readFileSync(join(at(name), ".claude", "settings.json"), "utf8"), /2\.1\.0/, "all of it moves together");
   }
   // The package manager has been there.

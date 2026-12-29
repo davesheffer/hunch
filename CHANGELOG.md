@@ -3,7 +3,8 @@
 ## Unreleased
 
 - **The Hunch plugin finds the memory of older projects.** Where a project's `.hunch` had no `config.json`, the plugin said that there was no memory and brought none of it, unless the project had Hunch's own hooks. Its `manifest.json` is now enough, together with Hunch's instructions in `CLAUDE.md` or `AGENTS.md` or a connection to a separate memory repository. That repository itself is still not taken for a project.
-- **One broken project no longer takes the tools from the others.** In a session above several projects, the plugin asked only the first one for its list of tools. When Hunch can't start there, it now asks the next.
+- **One broken project no longer takes the tools from the others.** In a session above several projects, the plugin asked only the first one for its list of tools. When Hunch can't start there, or takes longer than five seconds, it now asks the next. A project whose Hunch hasn't started after a minute gets an error instead of holding up the call.
+- **"Always" is kept in older projects too.** After "always update Hunch", the plugin said that the project remembers it, also where `.hunch` had no `config.json` and nothing was written. It is now saved there once the update has made that file, and is only said when it is true.
 
 ## 2.5.0 — 2026-12-28
 
