@@ -178,7 +178,8 @@ test("plugin gate: memory from before there was a config.json is memory; a lefto
   const { above, plugin, env, said, at } = place(t), memory = (p: string, file: string, text = "{}") => { mkdirSync(join(at(p), ".hunch"), { recursive: true }); writeFileSync(join(at(p), ".hunch", file), text); };
   const told = "# Shop\n<!-- HUNCH:START — auto-generated, do not edit by hand -->\n";
   for (const file of ["team.json", "local.json", "manifest.json"]) {
-    rmSync(join(at("shop"), ".hunch"), { recursive: true }); memory("shop", file);
+    rmSync(join(at("shop"), ".hunch"), { recursive: true }); // rmSync-ok: each kind of memory is tried on its own
+    memory("shop", file);
     if (file === "local.json") memory("shop", "manifest.json");
     if (file === "manifest.json") writeFileSync(join(at("shop"), "AGENTS.md"), told);
     assert.deepEqual(said(above, edit(join(at("shop"), "src", "a.js"))), ["shop"], file);
