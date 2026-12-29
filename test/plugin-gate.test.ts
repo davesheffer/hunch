@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { cleanupDir } from "./helpers.js";
@@ -171,4 +171,25 @@ test("plugin gate: a session opened through a link is the project's own, and bri
   assert.deepEqual(said(link, edit(join(at("shop"), "src", "a.js"))), [], "the project's own hook speaks");
   assert.deepEqual(said(at("shop"), edit(join(link, "src", "a.js"))), []);
   assert.deepEqual(said(above, shell(`cat shop/src/a.js ${link}/src/a.js`)), ["shop"], "one project, one answer");
+});
+
+test("plugin gate: memory from before there was a config.json is memory, and a leftover search index is not", (t) => {
+  const { above, plugin, env, said, at } = place(t), memory = (p: string, file: string, text = "{}") => { mkdirSync(join(at(p), ".hunch"), { recursive: true }); writeFileSync(join(at(p), ".hunch", file), text); };
+  for (const file of ["manifest.json", "team.json"]) {
+    rmSync(join(at("shop"), ".hunch"), { recursive: true }); memory("shop", file);
+    assert.deepEqual(said(above, edit(join(at("shop"), "src", "a.js"))), ["shop"], file);
+    assert.deepEqual(said(at("shop"), { hook_event_name: "SessionStart", source: "startup" }), ["shop"], file);
+  }
+  // As a folder inside a larger checkout, too.
+  mkdirSync(join(at("plain"), "inner", "src"), { recursive: true }); mkdirSync(join(at("plain"), "inner", ".hunch"));
+  writeFileSync(join(at("plain"), "inner", ".hunch", "manifest.json"), "{}"); writeFileSync(join(at("plain"), "inner", "src", "a.js"), "1\n");
+  assert.deepEqual(said(above, edit(join(at("plain"), "inner", "src", "a.js"))), ["inner"]);
+  memory("plain", "hunch.sqlite", "");
+  assert.deepEqual(said(above, edit(join(at("plain"), "src", "a.js"))), []);
+  writeFileSync(join(at("shop"), ".hunch-removed"), "no\n");
+  assert.deepEqual(said(above, edit(join(at("shop"), "src", "a.js"))), [], "taken out stays taken out");
+  rmSync(join(at("shop"), ".hunch-removed"));
+  // The project's own server starts as well.
+  const r = spawnSync(process.execPath, [join(plugin, "gate.cjs"), "mcp"], { cwd: at("shop"), encoding: "utf8", env: { ...env, CLAUDE_PROJECT_DIR: at("shop") }, input: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n' });
+  assert.match(r.stdout, /SERVER shop/);
 });

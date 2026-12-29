@@ -170,3 +170,15 @@ test("offer: memory that a sparse checkout leaves out is there: no offer, and a 
   assert.equal(yes.status, 0, yes.stderr);
   assert.equal(readFileSync(join(at("shop"), ".hunch", "config.json"), "utf8"), '{"team":1}');
 });
+
+test("offer: memory without a config.json counts, whether somebody asks, took Hunch out or left it out of a sparse checkout", (t) => {
+  const { at, repo, git, work, say } = place(t); repo("shop");
+  mkdirSync(join(at("shop"), ".hunch")); writeFileSync(join(at("shop"), ".hunch", "manifest.json"), '{"schema_version":1}');
+  assert.equal(say(at("shop"), prompt("fix the total", "a")), "");
+  assert.doesNotMatch(say(at("shop"), prompt("do I have Hunch here?", "b")), /no Hunch memory|To add it/);
+  git(at("shop"), "add", "-A"); git(at("shop"), "commit", "-qm", "memory");
+  git(work, "clone", "-q", "--sparse", at("shop"), "part");
+  assert.match(say(at("part"), prompt("does this project have hunch?", "c")), /it has Hunch memory, which this sparse checkout leaves out/);
+  writeFileSync(join(at("shop"), ".hunch-removed"), "Hunch was removed from this repository on purpose (`hunch uninstall`, 2026-01-02).\n");
+  assert.match(say(at("shop"), prompt("add hunch back", "d")), /its memory is still there and comes back/);
+});

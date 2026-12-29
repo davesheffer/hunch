@@ -154,3 +154,11 @@ test("overseer: an outdated Hunch of a project is asked about once, on an edit, 
   for (const p of ["fresh-one", "bare-one"]) assert.doesNotMatch(say(at(p), on("Edit", "src/a.js")), /is out/);
   assert.ok(existsSync(join(tmp, "cache", "hunch", "asked-to-update.json")));
 });
+
+test("overseer: a project beside whose memory has no config.json is heard too", (t) => {
+  const { at, repo, decide, say, put } = place(t);
+  repo("billing-api", "acme", false); repo("billing-web", "acme", false);
+  put(join(at("billing-api"), ".hunch", "manifest.json"), {});
+  decide(join(at("billing-api"), ".hunch"), "dec_cents", "Amounts are whole cents; billing-web divides by 100.");
+  assert.match(say(at("billing-web"), on("Read", "src/a.js")), /billing-api decided: Amounts are whole cents/);
+});

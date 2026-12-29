@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **The Hunch plugin finds the memory of older projects.** Where a project's `.hunch` had no `config.json`, the plugin said that there was no memory and brought none of it, unless the project had Hunch's own hooks. It now goes by the same files as Hunch itself: `config.json`, `manifest.json` or `team.json`.
+
 ## 2.5.0 — 2026-12-28
 
 What Hunch drafts from a commit is saved as a draft, and a worktree can go without losing its records.

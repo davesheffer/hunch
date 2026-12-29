@@ -3,7 +3,7 @@
 // A project without Hunch memory: asked about once, yes or no. A no is kept in the project itself, because a cloud
 // session starts on a machine that knows nothing; who brings Hunch up later can still say yes.
 const F = require("fs"), P = require("path"), OS = require("os"), { spawnSync } = require("child_process");
-const { remote, workedIn, changes } = require("./overseer.cjs");
+const { remote, workedIn, changes, MARKS, memoryIn } = require("./overseer.cjs");
 const { run: hunch, machine } = require("./carried.cjs");
 const OFF = ".hunch-removed", ANSWERS = "asked-to-add.json";
 const text = (f) => { try { return F.readFileSync(f, "utf8"); } catch { return ""; } };
@@ -28,9 +28,9 @@ function known(dir) {
 
 /** Memory that the checkout's last commit holds and a sparse checkout leaves out. */
 const leftOut = (dir) => {
-  if (F.existsSync(P.join(dir, ".hunch", "config.json"))) return false;
+  if (memoryIn(dir)) return false;
   const git = (...a) => (spawnSync("git", ["-C", dir, ...a], { encoding: "utf8", windowsHide: true, timeout: 3000 }).stdout ?? "").trim();
-  return git("config", "--bool", "core.sparseCheckout") === "true" && !!git("ls-tree", "--name-only", "HEAD", "--", ".hunch/config.json");
+  return git("config", "--bool", "core.sparseCheckout") === "true" && !!git("ls-tree", "--name-only", "HEAD", "--", ...MARKS.map((f) => `.hunch/${f}`));
 };
 /** Setting up over it would replace the team's memory by an empty one. */
 const bringIn = (dir) => { for (const a of [[".hunch", ".claude"], [".hunch"]]) { if (spawnSync("git", ["-C", dir, "sparse-checkout", "add", ...a], { encoding: "utf8", windowsHide: true, timeout: 60000 }).status === 0 && !leftOut(dir)) return true; } return false; };
@@ -59,7 +59,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 function mentioned(dirs, below) {
   const without = [...new Set([...dirs, ...below.filter((d) => !inUse(d))])].slice(0, 20); if (!without.length) return "";
   const have = below.filter(inUse).map((d) => P.basename(d));
-  const line = (d) => { const no = /\d{4}-\d\d-\d\d/.exec(text(P.join(d, OFF)))?.[0], kept = F.existsSync(P.join(d, ".hunch", "config.json")) && F.existsSync(P.join(d, OFF)); return `- ${P.basename(d)}: ${kept ? `Hunch was taken out${no ? ` on ${no}` : ""}; its memory is still there and comes back` : leftOut(d) ? "it has Hunch memory, which this sparse checkout leaves out" : "no Hunch memory"}${kept ? "" : no ? `; they said no on ${no}` : F.existsSync(P.join(d, OFF)) ? "; they said no" : ""}. To add it: \`${run("add", d)}\``; };
+  const line = (d) => { const no = /\d{4}-\d\d-\d\d/.exec(text(P.join(d, OFF)))?.[0], kept = memoryIn(d) && F.existsSync(P.join(d, OFF)); return `- ${P.basename(d)}: ${kept ? `Hunch was taken out${no ? ` on ${no}` : ""}; its memory is still there and comes back` : leftOut(d) ? "it has Hunch memory, which this sparse checkout leaves out" : "no Hunch memory"}${kept ? "" : no ? `; they said no on ${no}` : F.existsSync(P.join(d, OFF)) ? "; they said no" : ""}. To add it: \`${run("add", d)}\``; };
   return `Hunch, in case the user asks whether a project has it:${have.length ? `\n- has it: ${have.join(", ")}` : ""}\n${without.map(line).join("\n")}\nAdd it only where they want it now. An earlier no doesn't stand in the way of a yes: say that they said no before, and ask.`;
 }
 
