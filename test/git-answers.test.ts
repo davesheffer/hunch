@@ -1,14 +1,16 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
+import childProcess, { execFileSync } from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
+import { mkdtempSync, mkdirSync, readdirSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cleanupDir } from "./fixtures.js";
 import { askedOnce, whileGitStands } from "../src/extractors/gitAnswers.js";
 import { toldDecisions } from "../src/extractors/landing.js";
 import { resolveDefaultBranch } from "../src/extractors/workspaces.js";
-import { checkedOutBranch } from "../src/extractors/git.js";
+import { localCommitReachability } from "../src/core/delivery.js";
+import { checkedOutBranch, ownCommits } from "../src/extractors/git.js";
 import { DecisionSchema, type Decision } from "../src/core/types.js";
 
 const git = (root: string, ...args: string[]): string => execFileSync("git", ["-c", "commit.gpgsign=false", ...args], { cwd: root, encoding: "utf8" }).trim();
@@ -78,6 +80,44 @@ test("git answers: the branch and the default branch are followed at once when t
   git(root, "switch", "-q", "-c", "work");
   assert.equal(checkedOutBranch(root), "work");
   assert.equal(resolveDefaultBranch(root)?.name, "dev");
+});
+
+test("git answers: one question that fails doesn't leave a wrong answer behind", (t) => {
+  const root = repo(t), real = childProcess.execFileSync;
+  git(root, "update-ref", "refs/remotes/origin/main", "HEAD");
+  git(root, "update-ref", "refs/remotes/origin/dev", "HEAD");
+  git(root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/dev");
+  settle();
+  const failing = <T>(fn: () => T): T => {
+    childProcess.execFileSync = ((file: string, args: string[], ...rest: unknown[]) => {
+      if (args.includes("symbolic-ref")) throw Object.assign(new Error("timed out"), { code: "ETIMEDOUT", status: null });
+      return (real as (...a: unknown[]) => unknown)(file, args, ...rest);
+    }) as typeof real;
+    syncBuiltinESMExports();
+    try { return fn(); } finally { childProcess.execFileSync = real; syncBuiltinESMExports(); }
+  };
+  assert.equal(failing(() => resolveDefaultBranch(root)?.name), "main", "the next candidate, as before");
+  assert.equal(resolveDefaultBranch(root)?.name, "dev");
+  const own = (): string | undefined => whileGitStands(root, () => ownCommits(root))[0]?.branch;
+  assert.equal(failing(own), "");
+  assert.equal(own(), "main");
+});
+
+test("git answers: a repository Git refused is asked again once it is allowed", (t) => {
+  const root = repo(t), sha = git(root, "rev-parse", "HEAD");
+  process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER = "1";
+  try { assert.equal(localCommitReachability(root)(sha), "unknown"); } finally { delete process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER; }
+  assert.equal(localCommitReachability(root)(sha), "reachable");
+});
+
+test("git answers: a link into another repository is asked about that repository", (t) => {
+  const outer = repo(t), inner = repo(t), link = join(outer, "link");
+  mkdirSync(join(inner, "sub"));
+  symlinkSync(join(inner, "sub"), link, "junction");
+  settle();
+  assert.equal(checkedOutBranch(link), "main");
+  git(inner, "switch", "-q", "-c", "work");
+  assert.equal(checkedOutBranch(link), "work");
 });
 
 /** Pairs of records about one change whose commits are gone, as a squash merge leaves them. */

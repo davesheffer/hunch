@@ -581,10 +581,11 @@ function componentResolves(id: string, target: string, options: DeliveryOptions)
 let gitProbeCount = 0;
 
 interface Probe { available: boolean; status: number | null; stdout: string }
-/** A probe whose answer stands as long as the repository is the same. */
+/** A probe whose answer stands as long as the repository is the same. Only a yes or a no is kept:
+ *  not a failure, and not a missing commit, which a fetch can bring in without a trace. */
 function keptProbe(root: string, args: string[], input?: string): Probe {
   let failed: Probe | undefined;
-  return whileGitStands(root, () => askedOnce(root, ["probe", ...args, "", input ?? ""], () => { const p = gitProbe(root, args, input); if (p.available) return p; failed = p; return undefined; })) ?? failed!;
+  return whileGitStands(root, () => askedOnce(root, ["probe", ...args, "", input ?? ""], () => { const p = gitProbe(root, args, input); if (p.available && (p.status === 0 || p.status === 1) && !/ (?:missing|ambiguous)$/m.test(p.stdout)) return p; failed = p; return undefined; })) ?? failed!;
 }
 function gitProbe(root: string, args: string[], input?: string): Probe {
   gitProbeCount++;

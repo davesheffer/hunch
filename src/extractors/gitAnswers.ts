@@ -1,13 +1,16 @@
 /** Answers Git gave, kept while nothing they depend on has changed. Every hook tells the decisions
  *  several times, and starting a process on Windows costs more than the answer (#794). What Git's
  *  own files say about the repository is the key, so a commit, a fetch, another branch or a staged
- *  file has it asked again. */
-import { readFileSync, readdirSync, statSync } from "node:fs";
+ *  file has it asked again. What leaves no trace there, a loose commit fetched by its id alone or pruned, is
+ *  noticed at the next change. */
+import { createHash } from "node:crypto";
+import { readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { gitDirs } from "./headfile.js";
 
 /** A change this soon after another one may leave the same time on the file. */
 const SETTLED_MS = 100;
+const MAX_ANSWERS = 1_000;
 /** These point Git at another repository, index or history than the files looked at here. */
 const REDIRECTS = ["GIT_DIR", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_SHALLOW_FILE", "GIT_GRAFT_FILE", "GIT_REPLACE_REF_BASE"];
 
@@ -18,7 +21,9 @@ let open: { root: string; answers: Answers } | null = null;
 /** The state of the repository as its files tell it; "" when they can't, or when it changed just now. */
 function markOf(root: string): string {
   if (REDIRECTS.some((name) => process.env[name])) return "";
-  const dirs = gitDirs(root);
+  // Git looks for the repository above the real folder, not above a link to it.
+  let dirs: ReturnType<typeof gitDirs> = null;
+  try { dirs = gitDirs(realpathSync.native(root)); } catch { /* no such folder */ }
   if (!dirs) return "";
   const parts = Object.entries(process.env).filter(([name]) => name.startsWith("GIT_CONFIG")).map((e) => e.join("="));
   let newest = 0;
@@ -64,9 +69,10 @@ export function forgetAnswers(): void { kept = null; }
 /** The kept answer, or `ask()`. No answer (undefined: Git failed or ran out of time) is not kept. */
 export function askedOnce<T>(root: string, question: readonly string[], ask: () => T | undefined): T | undefined {
   if (open?.root !== root) return ask();
-  const { answers } = open, key = question.join("\0");
+  const { answers } = open, asked = question.join("\0"), key = asked.length > 500 ? createHash("sha256").update(asked).digest("hex") : asked;
   if (answers.has(key)) return answers.get(key) as T;
   const answer = ask();
+  if (answers.size >= MAX_ANSWERS) answers.clear();
   if (answer !== undefined) answers.set(key, answer);
   return answer;
 }

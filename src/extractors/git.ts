@@ -1,6 +1,7 @@
 /** Deterministic git introspection for the extractor + learning loop.
  *  No LLM here — just parsing what git already knows. */
 import { askedOnce, whileGitStands } from "./gitAnswers.js";
+import { headOf } from "./headfile.js";
 import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { availableParallelism, devNull, tmpdir } from "node:os";
@@ -4703,20 +4704,23 @@ export interface OwnCommit { sha: string; branch: string; at: number; amended: s
 /** The commits made in this worktree (HEAD's reflog), newest first, each with the branch that was
  *  checked out ("" when detached or not known) and, for an amend, the commit it replaced. */
 export function ownCommits(cwd: string, max = 200): OwnCommit[] {
-  return askedOnce(cwd, ["own commits", String(max)], () => { const own = readOwnCommits(cwd, max); return own.length ? own : undefined; }) ?? [];
+  let unsure: OwnCommit[] = [];
+  return askedOnce(cwd, ["own commits", String(max)], () => { const own = readOwnCommits(cwd, max); if (own.commits.length && own.sure) return own.commits; unsure = own.commits; return undefined; }) ?? unsure;
 }
-function readOwnCommits(cwd: string, max: number): OwnCommit[] {
+/** `sure`: the branch is what Git's own file says, so not "" because the question failed. */
+function readOwnCommits(cwd: string, max: number): { commits: OwnCommit[]; sure: boolean } {
   const rows = gitSafe(["log", "-g", `-n${max}`, "--date=unix", "--format=%H%x1f%gd%x1f%gs", "HEAD"], cwd).split("\n").filter(Boolean)
     .map((row) => { const [sha = "", when = "", what = ""] = row.split("\x1f"); return { sha, at: Number(/@\{(\d+)\}/.exec(when)?.[1] ?? 0) * 1000, what }; });
   const name = (ref: string): string => (/^[0-9a-f]{40,64}$/.test(ref) ? "" : ref);
   let branch = checkedOutBranch(cwd);
+  const sure = !!branch || !headOf(cwd).branch;
   const out: OwnCommit[] = [];
   rows.forEach((row, i) => {
     const moved = /^checkout: moving from (\S+) to \S+$/.exec(row.what);
     if (moved) { branch = name(moved[1]!); return; }
     if (/^commit(?: \((?:initial|amend|merge)\))?:/.test(row.what)) out.push({ sha: row.sha, branch, at: row.at, amended: row.what.startsWith("commit (amend)") ? rows[i + 1]?.sha ?? null : null });
   });
-  return out;
+  return { commits: out, sure };
 }
 
 /** The local and remote branches that contain `sha`, as full ref names (at most 100). */
