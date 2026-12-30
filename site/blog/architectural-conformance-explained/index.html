@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Architectural conformance, explained — The Hunch Blog</title>
+<meta name="description" content="How a sentence — “controllers must not touch the DB” — becomes a deterministic check over your dependency graph, with no model in the loop." />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=IBM+Plex+Sans+Hebrew:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
+<link rel="stylesheet" href="/brand.css" />
+<link rel="canonical" href="https://www.hunchmemory.com/blog/architectural-conformance-explained" />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="Hunch" />
+<meta property="og:title" content="Architectural conformance, explained" />
+<meta property="og:description" content="How a sentence — “controllers must not touch the DB” — becomes a deterministic check over your dependency graph, with no model in the loop." />
+<meta property="og:url" content="https://www.hunchmemory.com/blog/architectural-conformance-explained" />
+<meta property="og:image" content="https://www.hunchmemory.com/assets/blog/architectural-conformance-explained.jpg" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="article:published_time" content="2026-06-17" />
+<meta name="twitter:card" content="summary_large_image" />
+<link rel="stylesheet" href="/blog/post.css" />
+<link rel="stylesheet" href="/navigation.css" />
+<script defer src="/navigation.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/night.css" />
+</head>
+<body>
+  <nav class="nav" aria-label="Main">
+    <div class="wrap nav-in">
+      <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+      <div class="nav-links">
+        <a href="/#how" class="hide-s">How it works</a>
+        <a href="/#signoff" class="hide-s">Sign-off</a>
+        <a href="/docs" class="hide-xs">Docs</a>
+        <a href="/blog" class="hide-xs" aria-current="page">Blog</a>
+        <a href="/changelog" class="hide-s">Changelog</a>
+        <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+        <label class="lang-picker">
+          <span class="sr-only">Language</span>
+          <select class="lang-select" id="language-switch" aria-label="Language">
+            <option value="/blog/architectural-conformance-explained" selected>EN</option>
+            <option value="/he/blog/architectural-conformance-explained">HE</option>
+            <option value="/ru/blog/architectural-conformance-explained">RU</option>
+            <option value="/ar/blog/architectural-conformance-explained">AR</option>
+            <option value="/es/blog/architectural-conformance-explained">ES</option>
+          </select>
+        </label>
+        <a class="btn" href="/#start">Get started</a>
+      </div>
+    </div>
+  </nav>
+
+  <main id="main">
+    <article class="article">
+      <a class="back" href="/blog">← The Hunch Blog</a>
+      <header class="head">
+        <div class="row"><span class="tag">How it works</span><span class="meta"><time datetime="2026-06-17">Jun 17, 2026</time> · 6 min</span></div>
+        <h1 class="title">Architectural conformance, explained</h1>
+        <p class="dek">How a sentence — “controllers must not touch the DB” — becomes a deterministic check over your dependency graph, with no model in the loop.</p>
+      </header>
+      <div class="prose">
+<p class="lead">"Conformance" is the inversion of a linter. A linter asks: <em>did this diff add something bad?</em> Conformance asks the deeper question: <em>does the code, right now, still satisfy the intent we recorded?</em> — and answers it by compiling that intent into a reachability check over the symbol/dependency graph.</p>
+<h2>A rule is a predicate over the graph</h2>
+<p>Hunch already builds a graph of your code: symbols (functions, classes), and edges (calls, imports, depends-on). An architectural invariant is a predicate on that graph:</p>
+<pre><code>hunch conform --add "controllers must not reach the DB directly" \
+  --assert not-calls --subject listOrders --object dbQuery</code></pre>
+<p>The predicate vocabulary is small and total:</p>
+<ul>
+<li><code>calls</code> / <code>imports</code> — <strong>must reach</strong>: <code>charge</code> must reach <code>verifySession</code>.</li>
+<li><code>not-calls</code> / <code>not-imports</code> — <strong>must not reach</strong> (layering, dependency direction): <code>listOrders</code> must not reach <code>dbQuery</code>.</li>
+<li><code>exists</code> — a symbol the intent depends on is still present.</li>
+<li><code>--transitive</code> — evaluate the whole reachable set, not just direct edges.</li>
+</ul>
+<h2>Evaluation is pure reachability</h2>
+<p>To check it, Hunch walks the graph from the subject and asks whether the object is in the reachable set. <code>not-calls</code> is satisfied when it isn't; <code>calls</code> when it is. No model, no heuristic, no false-positive tuning — it's set membership over edges your indexer already extracted. That's what makes it a <em>gate</em> and not a suggestion: it's deterministic, and it can't be argued with.</p>
+<h2>Drift, not just diffs</h2>
+<p>Because it checks the <em>state</em> of the graph, conformance catches violations a diff-based tool can't see — including drift introduced indirectly. If a refactor three modules away makes <code>charge</code> stop reaching <code>verifySession</code>, no line in <code>charge.ts</code> changed, yet the intent is now false of the code. Conformance flags it. The recorded "why" still holds; the code no longer honors it.</p>
+<h2>Where it runs</h2>
+<p>The same check runs in three places: <code>hunch conform</code> on demand, <code>hunch check --strict</code> at commit time (so it's in the pre-commit hook), and the <code>hunch ci</code> PR gate — which blocks the merge, with the <a href="/blog/the-receipt">receipt</a>. One predicate, enforced everywhere, no model in the loop.</p>
+</div>
+    </article>
+    <div class="cta"><div class="cta-box">
+      <div><h4>Give every agent a shared record.</h4><p>Decisions, completed work, and commitments, with sources. <code>npm i -g @davesheffer/hunch</code></p></div>
+      <a class="btn" href="/#start">Get started</a>
+    </div></div>
+    <nav class="nextprev">
+      <a class="np prev" href="/blog/memory-that-travels-with-your-code"><div class="lbl">← Older</div><div class="t">Memory that travels with your code</div></a>
+      <a class="np next" href="/blog/just-put-it-in-the-prompt"><div class="lbl">Newer →</div><div class="t">“Just put it in the prompt” doesn't hold</div></a>
+    </nav>
+</main>
+
+  <footer>
+    <div class="wrap">
+      <span>© Hunch — shared records for AI agents.</span>
+      <span><a href="/blog">← All posts</a> · <a href="https://github.com/davesheffer/hunch" target="_blank" rel="noopener">GitHub</a> · <a href="/docs/privacy">Privacy</a></span>
+    </div>
+  </footer>
+
+  <script>
+    document.getElementById("language-switch")?.addEventListener("change", event => { location.href = event.currentTarget.value; });
+  </script>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>

@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Hunch 1.9: one living memory for the whole team — The Hunch Blog</title>
+<meta name="description" content="Matrix mode moves engineering memory into a dedicated private Git repository your team controls, then keeps every clone, worktree, CLI check, and connected assistant on the same live graph." />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=IBM+Plex+Sans+Hebrew:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
+<link rel="stylesheet" href="/brand.css" />
+<link rel="canonical" href="https://www.hunchmemory.com/blog/one-memory-for-the-whole-team" />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="Hunch" />
+<meta property="og:title" content="Hunch 1.9: one living memory for the whole team" />
+<meta property="og:description" content="Matrix mode moves engineering memory into a dedicated private Git repository your team controls, then keeps every clone, worktree, CLI check, and connected assistant on the same live graph." />
+<meta property="og:url" content="https://www.hunchmemory.com/blog/one-memory-for-the-whole-team" />
+<meta property="og:image" content="https://www.hunchmemory.com/assets/blog/one-memory-for-the-whole-team.jpg" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="article:published_time" content="2026-07-22" />
+<meta name="twitter:card" content="summary_large_image" />
+<link rel="stylesheet" href="/blog/post.css" />
+<link rel="stylesheet" href="/navigation.css" />
+<script defer src="/navigation.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/night.css" />
+</head>
+<body>
+  <nav class="nav" aria-label="Main">
+    <div class="wrap nav-in">
+      <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+      <div class="nav-links">
+        <a href="/#how" class="hide-s">How it works</a>
+        <a href="/#signoff" class="hide-s">Sign-off</a>
+        <a href="/docs" class="hide-xs">Docs</a>
+        <a href="/blog" class="hide-xs" aria-current="page">Blog</a>
+        <a href="/changelog" class="hide-s">Changelog</a>
+        <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+        <label class="lang-picker">
+          <span class="sr-only">Language</span>
+          <select class="lang-select" id="language-switch" aria-label="Language">
+            <option value="/blog/one-memory-for-the-whole-team" selected>EN</option>
+            <option value="/he/blog/one-memory-for-the-whole-team">HE</option>
+            <option value="/ru/blog/one-memory-for-the-whole-team">RU</option>
+            <option value="/ar/blog/one-memory-for-the-whole-team">AR</option>
+            <option value="/es/blog/one-memory-for-the-whole-team">ES</option>
+          </select>
+        </label>
+        <a class="btn" href="/#start">Get started</a>
+      </div>
+    </div>
+  </nav>
+
+  <main id="main">
+    <article class="article">
+      <a class="back" href="/blog">← The Hunch Blog</a>
+      <header class="head">
+        <div class="row"><span class="tag">Release</span><span class="meta"><time datetime="2026-07-22">Jul 22, 2026</time> · 5 min</span></div>
+        <h1 class="title">Hunch 1.9: one living memory for the whole team</h1>
+        <p class="dek">Matrix mode moves engineering memory into a dedicated private Git repository your team controls, then keeps every clone, worktree, CLI check, and connected assistant on the same live graph.</p>
+      </header>
+      <div class="prose">
+<p class="lead">Hunch began with a deliberately simple home for engineering memory: plain JSON beside the code it explains. <strong>Version 1.9 adds Matrix mode</strong> for teams that need one memory spine across many repositories, clones, worktrees, operating systems, and coding assistants.</p>
+<h2>Connect once; keep the graph live</h2>
+<p>A maintainer connects the codebase to a dedicated private Git repository with <code>hunch shared --repo …</code>. Hunch commits only a credential-free <code>.hunch/team.json</code> pointer to the code repo. Every teammate then runs <code>hunch init</code>; authentication remains in SSH or the normal Git credential helper.</p>
+<pre><code>npm i -g @davesheffer/hunch@1.9.4
+hunch shared --repo git@github.com:acme/project-hunch-memory.git
+git add .gitignore .hunch/team.json</code></pre>
+<p>CLI operations refresh the memory at startup, long-lived MCP servers refresh at request boundaries, and captures synchronize automatically. Concurrent structured records merge by identity. A failed push remains safe locally and is retried by the next capture or <code>hunch shared --sync</code>.</p>
+<h2>Shared does not mean public</h2>
+<p>The memory repository stays private and under your control. Local paths and credentials are ignored; public receipts use <code>--public-only</code>. Hunch hosts nothing, and captured advice still cannot acquire blocking authority without an explicit human action.</p>
+<h2>The release holds itself to the same standard</h2>
+<p>The npm package and VS Code 0.17.3 are treated as immutable release artifacts. CI validates them before publication credentials exist, records their digests, and passes the same bytes to isolated publishers. npm authenticates with short-lived OIDC credentials; the tested VSIX goes unchanged to <a class="link" href="https://open-vsx.org/extension/davesheffer/hunch-vscode">Open VSX</a> and its public download is verified byte for byte.</p>
+<h2>Try the Matrix</h2>
+<p>Create a private Git repository for memory, connect one codebase, commit the pointer, and let a second clone run <code>hunch init</code>. Ask both assistants why a guarded file is shaped that way. They now answer from the same living history.</p>
+</div>
+    </article>
+    <div class="cta"><div class="cta-box">
+      <div><h4>Give every agent a shared record.</h4><p>Decisions, completed work, and commitments, with sources. <code>npm i -g @davesheffer/hunch</code></p></div>
+      <a class="btn" href="/#start">Get started</a>
+    </div></div>
+    <nav class="nextprev">
+      <a class="np prev" href="/blog/python-joins-the-graph"><div class="lbl">← Older</div><div class="t">Hunch 1.8.1: the graph learns Python</div></a>
+      <a class="np next" href="/blog/memory-you-never-babysit"><div class="lbl">Newer →</div><div class="t">Hunch 1.9.4: memory you never have to babysit</div></a>
+    </nav>
+</main>
+
+  <footer>
+    <div class="wrap">
+      <span>© Hunch — shared records for AI agents.</span>
+      <span><a href="/blog">← All posts</a> · <a href="https://github.com/davesheffer/hunch" target="_blank" rel="noopener">GitHub</a> · <a href="/docs/privacy">Privacy</a></span>
+    </div>
+  </footer>
+
+  <script>
+    document.getElementById("language-switch")?.addEventListener("change", event => { location.href = event.currentTarget.value; });
+  </script>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>

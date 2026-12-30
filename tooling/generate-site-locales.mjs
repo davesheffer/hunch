@@ -64,7 +64,6 @@ for (const [locale, copy] of Object.entries(homepageLocales)) {
   html = replaceRequired(html, '<a class="brand" href="/">', `<a class="brand" href="/${locale}">`, locale);
   html = replaceRequired(html, '<option value="/" selected>EN</option>', '<option value="/">EN</option>', locale);
   html = replaceRequired(html, `<option value="/${locale}">${locale.toUpperCase()}</option>`, `<option value="/${locale}" selected>${locale.toUpperCase()}</option>`, locale);
-  html = html.replaceAll('href="/blog/post?slug=the-state-layer"', `href="/${locale}/blog/post?slug=the-state-layer"`);
   html = html.replaceAll('href="/blog/"', `href="/${locale}/blog"`);
   html = html.replaceAll('href="/changelog"', `href="/${locale}/changelog"`);
   html = applyHunks(html, copy.hunks, locale);
@@ -85,7 +84,7 @@ if (process.argv.includes("--homepage-only")) process.exit(0);
 const blogDir = path.join(repoRoot, "site", "blog");
 const [blogIndexSource, blogPostSource, postsSource] = (await Promise.all([
   readFile(path.join(blogDir, "index.html"), "utf8"),
-  readFile(path.join(blogDir, "post.html"), "utf8"),
+  readFile(path.join(repoRoot, "tooling", "blog-post.html"), "utf8"),
   readFile(path.join(blogDir, "posts.js"), "utf8"),
 ])).map(normalizeLf);
 
@@ -141,12 +140,11 @@ window.BLOG_I18N = ${JSON.stringify(browserLocaleData)};
 await writeFile(path.join(blogDir, "i18n.js"), blogI18nScript, "utf8");
 console.log("generated site/blog/i18n.js");
 
-// A physical directory index keeps /blog/post reliable on Windows-built Vercel
-// outputs, where cleanUrls override entries may otherwise contain backslashes.
-const englishPostDir = path.join(blogDir, "post");
-await mkdir(englishPostDir, { recursive: true });
-await writeFile(path.join(englishPostDir, "index.html"), blogPostSource, "utf8");
-console.log("generated site/blog/post/index.html");
+// Imported here because --homepage-only stops above and does not need it.
+const { loadBlog, writeBlogPosts } = await import("./blog-post-pages.mjs");
+const blog = loadBlog(postsSource, blogI18nScript);
+await writeBlogPosts({ siteDir: path.join(repoRoot, "site"), locale: "en", template: blogPostSource, blog, writePage });
+console.log(`generated ${sourceSlugs.length} pages in site/blog`);
 
 function localizeBlogTemplate(source, locale, copy, page) {
   const ui = copy.ui;
@@ -160,8 +158,8 @@ function localizeBlogTemplate(source, locale, copy, page) {
     isPost ? '<meta name="description" content="Notes, benchmarks and field reports on engineering memory, deterministic state, and shared records for AI agents." />' : '<meta name="description" content="Notes, benchmarks and field reports on engineering memory, deterministic state, and keeping AI-assisted work grounded in sources." />',
     `<meta name="description" content="${escAttr(ui.pageDescription)}" />`, `${locale}/${page}`);
   html = replaceRequired(html,
-    isPost ? '<link rel="canonical" id="canonical-url" href="https://www.hunchmemory.com/blog/post" />' : '<link rel="canonical" href="https://www.hunchmemory.com/blog" />',
-    isPost ? `<link rel="canonical" id="canonical-url" href="${canonical}" />` : `<link rel="canonical" href="${canonical}" />`, `${locale}/${page}`);
+    `<link rel="canonical" href="${siteOrigin}/blog${isPost ? "/post" : ""}" />`,
+    `<link rel="canonical" href="${canonical}" />`, `${locale}/${page}`);
   html = replaceRequired(html, '<nav class="nav" aria-label="Main">', `<nav class="nav" aria-label="${escAttr(ui.mainNav)}">`, `${locale}/${page}`);
   html = replaceRequired(html, '<a class="brand" href="/">', `<a class="brand" href="/${locale}">`, `${locale}/${page}`);
   html = replaceRequired(html, '<a href="/#how" class="hide-s">How it works</a>', `<a href="/${locale}/#how" class="hide-s">${ui.navHow}</a>`, `${locale}/${page}`);
@@ -175,6 +173,8 @@ function localizeBlogTemplate(source, locale, copy, page) {
   html = replaceRequired(html, `<option value="/${locale}/blog${isPost ? "/post" : ""}">${locale.toUpperCase()}</option>`, `<option value="/${locale}/blog${isPost ? "/post" : ""}" selected>${locale.toUpperCase()}</option>`, `${locale}/${page}`);
   html = replaceRequired(html, '<a class="btn" href="/#start">Get started</a>', `<a class="btn" href="/${locale}/#start">${ui.getStarted}</a>`, `${locale}/${page}`);
 
+  if (!isPost) html = replaceRequired(html, '<meta property="og:title" content="The Hunch Blog" />', `<meta property="og:title" content="${escAttr(ui.blogName)}" />`, `${locale}/${page}`);
+
   if (isPost) {
     html = replaceRequired(html, '<span>© Hunch — shared records for AI agents.</span>', `<span>${ui.footerTag}</span>`, `${locale}/${page}`);
     html = replaceRequired(html, '<span><a href="/blog">← All posts</a>', `<span><a href="${blogBase}">${ui.allPostsFooter}</a>`, `${locale}/${page}`);
@@ -187,13 +187,12 @@ function localizeBlogTemplate(source, locale, copy, page) {
     html = replaceRequired(html, '<span>© Hunch — shared records for AI agents · git-native, MCP-native.</span>', `<span>${ui.footerTag} · git-native, MCP-native.</span>`, `${locale}/${page}`);
   }
 
-  return html.replace("<!doctype html>", `<!doctype html>\n<!-- Generated by tooling/generate-site-locales.mjs. Edit site/blog templates or tooling/blog-locales.mjs, then regenerate. -->`);
+  return html.replace("<!doctype html>", `<!doctype html>\n<!-- Generated by tooling/generate-site-locales.mjs. Edit site/blog/index.html, tooling/blog-post.html or tooling/blog-locales.mjs, then regenerate. -->`);
 }
 
 for (const [locale, copy] of Object.entries(blogLocales)) {
   const targetDir = path.join(repoRoot, "site", locale, "blog");
-  const postTargetDir = path.join(targetDir, "post");
-  await Promise.all([mkdir(targetDir, { recursive: true }), mkdir(postTargetDir, { recursive: true })]);
+  await mkdir(targetDir, { recursive: true });
   const indexHtml = localizeBlogTemplate(blogIndexSource, locale, copy, "index");
   const postHtml = localizeBlogTemplate(blogPostSource, locale, copy, "post");
   const visibleIndex = indexHtml.replace(/<script\b[\s\S]*?<\/script>/gi, "").replace(/<style\b[\s\S]*?<\/style>/gi, "").replace(/<!--[\s\S]*?-->/g, "");
@@ -202,10 +201,9 @@ for (const [locale, copy] of Object.entries(blogLocales)) {
   }
   await Promise.all([
     writePage(path.join(targetDir, "index.html"), indexHtml),
-    writePage(path.join(targetDir, "post.html"), postHtml),
-    writePage(path.join(postTargetDir, "index.html"), postHtml),
+    writeBlogPosts({ siteDir: path.join(repoRoot, "site"), locale, template: postHtml, blog, writePage }),
   ]);
-  console.log(`generated site/${locale}/blog/index.html and post/index.html (${copy.dir})`);
+  console.log(`generated site/${locale}/blog/index.html and ${sourceSlugs.length} posts (${copy.dir})`);
 }
 
 const changelogSourcePath = path.join(repoRoot, "site", "changelog.html");

@@ -37,8 +37,7 @@ import { ensureRepoId, writeRepoProfileOrWarn, repoProfileFile } from "../core/r
 import { moveDraftsToOverlay as moveHldDraftsToOverlay } from "../core/hld.js";
 import { personalDir, workingPrivately } from "../store/personalHome.js";
 import { claimMemory, memoryFits } from "../integrations/memoryOwner.js";
-import { refreshExportsAfterMove } from "../integrations/generatedExports.js";
-import { refreshMadrCorpus } from "../integrations/madrManifest.js";
+import { refreshAdrs, refreshExportsAfterMove } from "../integrations/generatedExports.js";
 import { movePolicyArtifactsToPrivate } from "../constitution/repository.js";
 import { movePublicMemoryToPrivate } from "../store/privateMigrate.js";
 import { ENTITY_KINDS } from "../core/types.js";
@@ -1013,7 +1012,7 @@ export function registerSyncCommands(program: Command): void {
       // Best-effort and last-write-wins-free: a hand-edited file is skipped, not
       // clobbered, and any failure here must never affect the capture that preceded it.
       try {
-        const refreshed = refreshMadrCorpus(store.json.loadAll("decisions"), root, new Date().toISOString());
+        const refreshed = refreshAdrs(store, root);
         if (refreshed && !opts.quiet && (refreshed.written || refreshed.removed || refreshed.skippedEdited.length)) {
           const skipped = refreshed.skippedEdited.length ? `, ${refreshed.skippedEdited.length} hand-edited file(s) left alone` : "";
           console.log(`  ↳ ADR corpus refreshed: ${refreshed.written} written, ${refreshed.removed} removed${skipped} (${refreshed.dir}/)`);

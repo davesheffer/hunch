@@ -1,9 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import { readdir, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import vm from "node:vm";
 
 // Emits site/sitemap.xml from the static pages under site/.
 // Routes follow vercel.json (cleanUrls: true, trailingSlash: false):
@@ -47,26 +46,11 @@ function lastModified(file) {
   return null;
 }
 
-// Blog posts are client-rendered from /blog/posts.js and addressed by ?slug=.
-// A bare /blog/post renders "Not found", so it is dropped in favour of one URL per post per locale.
-function blogSlugs() {
-  const postsFile = path.join(siteDir, "blog", "posts.js");
-  const sandbox = { window: {} };
-  vm.runInNewContext(readFileSync(postsFile, "utf8"), sandbox);
-  return (sandbox.window.POSTS || []).map((post) => post.slug).filter(Boolean);
-}
-
 const files = await walk(siteDir);
 const routes = new Map();
-const postsFile = path.join(siteDir, "blog", "posts.js");
 for (const file of files) {
   const route = routeFor(file);
   if (!route) continue;
-  if (route.endsWith("/blog/post")) {
-    const blogBase = route.slice(0, -"/post".length);
-    for (const slug of blogSlugs()) routes.set(`${blogBase}/post?slug=${encodeURIComponent(slug)}`, postsFile);
-    continue;
-  }
   const existing = routes.get(route);
   // Prefer the directory form (foo/index.html) when both foo.html and foo/index.html exist.
   if (existing && !file.endsWith(`${path.sep}index.html`)) continue;
@@ -76,7 +60,7 @@ for (const file of files) {
 const entries = [];
 for (const [route, file] of [...routes.entries()].sort(([a], [b]) => a.localeCompare(b))) {
   const lastmod = lastModified(file) ?? (await stat(file)).mtime.toISOString().slice(0, 10);
-  const depth = route === "/" ? 0 : route.split("?")[0].split("/").length - 1;
+  const depth = route === "/" ? 0 : route.split("/").length - 1;
   const priority = route === "/" ? "1.0" : depth === 1 ? "0.8" : "0.6";
   entries.push(`  <url>\n    <loc>${siteOrigin}${route}</loc>\n    <lastmod>${lastmod}</lastmod>\n    <priority>${priority}</priority>\n  </url>`);
 }
