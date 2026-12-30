@@ -28,6 +28,7 @@ import { allDesigns, designHome } from "../store/designHome.js";
 import { carryImportedAdrReview, pendingImportedAdrReviews } from "../core/importReview.js";
 import { exportMadrCorpus, isRegenerableMadr } from "../integrations/madrExport.js";
 import { renderPublicHld } from "../integrations/generatedExports.js";
+import { committedRecords } from "../store/committedRecords.js";
 import { buildMadrManifest, writeMadrManifest } from "../integrations/madrManifest.js";
 import { inEveryFolder } from "../core/glob.js";
 import { knownRepoDeps } from "../synthesis/tripwires.js";
@@ -577,8 +578,8 @@ export function registerRecordCommands(program: Command): void {
         const dir = safeRepoScope(posix.normalize(repoRelativeTarget(dirArg, root)).replace(/\/$/, ""));
         if (!dir || dir === "." || isHunchPath(dir)) return fail(`cannot export to ${dirArg}: give a directory inside this repository, outside .hunch/`);
         // PUBLIC store only — an exported artifact is committable, so overlay
-        // records must never reach it (one-way privacy boundary).
-        const decisions = store.json.loadAll("decisions");
+        // records must never reach it (one-way privacy boundary), nor another worktree's.
+        const decisions = committedRecords(store, root)("decisions");
         if (!decisions.length) return fail("no public decisions to export");
         const { files, backstageAnnotation } = exportMadrCorpus(decisions, dir);
 
