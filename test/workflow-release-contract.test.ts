@@ -324,6 +324,16 @@ test("npm publication isolates OIDC from repository code and publishes only vali
   }
 });
 
+test("a stable release also lists itself in the official MCP registry, after npm", () => {
+  const [npm, registry] = jobBlock(release, "publish").split("- name: List the same version in the official MCP registry\n");
+  assert.ok(registry, "without this step the registry listing falls behind on every release");
+  assert.match(npm, /name: Publish exact validated tarball[\s\S]*name: Upload npm publication receipt/);
+  assert.match(registry, /if: \$\{\{ !contains\(github\.ref_name, '-'\) \}\}/, "prereleases stay out of the registry");
+  assert.match(registry, /sha256sum --check --strict[\s\S]*package\.tgz[^\n]*package\/server\.json[\s\S]*login github-oidc\n[\s\S]*publish --skip-existing server\.json/,
+    "a pinned publisher lists the manifest npm shipped, and a re-run is safe");
+  assert.doesNotMatch(registry, /continue-on-error|\|\| true|secrets\./, "a failed listing fails the release; no stored token");
+});
+
 test("a release runs the suite once: it reuses main's proof of the same commit or tests on four machines", () => {
   const prior = jobBlock(release, "prior-tests");
   const shards = jobBlock(release, "test-shards");
