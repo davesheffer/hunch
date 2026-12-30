@@ -4,11 +4,12 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Hunch — Memoria compartida para agentes de IA</title>
-  <meta name="description" content="La memoria de tu proyecto, guardada en Git: lo que decidiste, lo que descartaste, cómo encaja el código y las reglas que sigue. Compartida por cada asistente de IA y cada persona del equipo." />
-  <meta property="og:title" content="Hunch — Memoria compartida para agentes de IA" />
-  <meta property="og:description" content="Tus agentes olvidan. Hunch recuerda: lo que decidiste, lo que descartaste y cómo encaja el código. En tu repositorio Git, para todos los que construyen." />
+  <title>Hunch — Asistentes de código que respetan lo que decidió tu equipo</title>
+  <meta name="description" content="Hunch recuerda por qué tu código es como es, guía a tus asistentes mientras trabajan y puede detener los cambios que rompen tus reglas." />
+  <meta property="og:title" content="Hunch — Asistentes de código que respetan lo que decidió tu equipo" />
+  <meta property="og:description" content="Hunch recuerda por qué tu código es como es, guía a tus asistentes mientras trabajan y puede detener los cambios que rompen tus reglas." />
 <meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
+<meta name="twitter:card" content="summary_large_image" />
 <meta property="og:url" content="https://www.hunchmemory.com/es" />
 <meta property="og:locale" content="es_ES" />
 <link rel="canonical" href="https://www.hunchmemory.com/es" />
@@ -35,7 +36,7 @@ body{margin:0;color:var(--ink);font:18px/1.6 var(--sans);overflow-x:clip;backgro
 #dna{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
 main,footer{position:relative;z-index:1}main{overflow-x:clip}main:focus{outline:0}[hidden]{display:none!important}
 h1,h2,h3{font-family:var(--head);margin:0;letter-spacing:-.04em;line-height:1.02;font-weight:500;text-wrap:balance}
-h1{font-size:clamp(46px,7.4vw,112px)}h1 span{display:block;color:var(--glow)}
+h1{font-size:clamp(40px,5.7vw,86px)}h1 span{display:block;color:var(--glow)}
 h2{font-size:clamp(36px,5vw,72px)}h3{font-size:24px;letter-spacing:-.02em;line-height:1.15}
 p{margin:0;max-width:54ch}.mut{color:var(--mut)}a{color:var(--glow)}
 code,pre{font-family:var(--mono)}pre{margin:0;overflow-x:auto}
@@ -62,6 +63,7 @@ section h2+p{margin-top:24px;font-size:20px;color:#d3e6dc}
 .answer{padding:34px 30px 30px;min-height:330px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:28px 60px;align-content:center}.answer h3{font-size:clamp(28px,3.1vw,42px);line-height:1.08;margin-bottom:18px}.answer code{font-size:15px;color:var(--mut)}
 .answer dl{font-size:18px;align-content:center;gap:14px 22px}
 dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 18px;font-size:16px;line-height:1.45}dt{color:var(--mut)}dd{margin:0}
+.hero p.limit{margin-top:14px;font-size:17px;color:var(--mut)}
 .cap{font-size:14px;color:var(--mut);padding:0 22px 18px;max-width:none}
 
 .role{min-height:88svh}.role h2{font-size:clamp(34px,4.4vw,62px)}
@@ -106,9 +108,9 @@ html[lang="he"]{--sans:"IBM Plex Sans Hebrew","IBM Plex Sans",system-ui,sans-ser
 html[lang="ar"]{--sans:"IBM Plex Sans Arabic","IBM Plex Sans",system-ui,sans-serif;--head:"IBM Plex Sans Arabic","Space Grotesk",system-ui,sans-serif}
 html[lang="ru"]{--head:"IBM Plex Sans",system-ui,sans-serif}
 html[dir="rtl"] :is(h1,h2,h3,.brand,q){letter-spacing:0}html[lang="ar"] :is(h1,h2){line-height:1.22}html[lang="he"] :is(h1,h2){line-height:1.1}
-html:is([lang="es"],[lang="ru"],[lang="ar"]) h1{font-size:clamp(40px,6.3vw,94px)}html[lang="ru"] h2{font-size:clamp(32px,4.3vw,60px)}
+html:is([lang="es"],[lang="ru"],[lang="ar"]) h1{font-size:clamp(38px,5.4vw,82px)}html[lang="ru"] h2{font-size:clamp(32px,4.3vw,60px)}
 /* The phone opening is as big as the desktop one: the DNA runs behind a full-width headline, and the veil thickens under the small text. */
-@media(max-width:520px){h1{font-size:15.2vw!important;line-height:.98}html[lang="he"] h1{font-size:14.2vw!important;line-height:1.06}html[lang="ar"] h1{font-size:14.2vw!important;line-height:1.2}html[lang="ru"] h1{font-size:13.3vw!important}
+@media(max-width:520px){h1{font-size:11vw!important;line-height:1}html[lang="he"] h1{font-size:11vw!important;line-height:1.06}html[lang="ar"] h1{font-size:11vw!important;line-height:1.2}html[lang="ru"] h1{font-size:10vw!important}
 .hero{padding-bottom:5svh}.hero p{position:relative;font-size:17px;line-height:1.5;margin-top:22px}
 .copy::before{background:rgba(4,11,8,.3);-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px)}
 .hero p::before{content:"";position:absolute;z-index:-1;inset:-30px calc(-1*max(6vw,20px)) -110px;background:rgba(4,11,8,.6);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);-webkit-mask:linear-gradient(transparent,#000 40px calc(100% - 40px),transparent);mask:linear-gradient(transparent,#000 40px calc(100% - 40px),transparent)}}
@@ -145,8 +147,9 @@ html:is([lang="es"],[lang="ru"],[lang="ar"]) h1{font-size:clamp(40px,6.3vw,94px)
 
 <main id="main" tabindex="-1">
 <header class="hero" data-pose="hero"><div class="in"><div class="copy">
-<h1 class="title">Tus agentes olvidan.<span>Hunch recuerda.</span></h1>
-<p>Hunch es la memoria de tu proyecto: lo que decidiste, lo que descartaste, cómo encaja el código y las reglas que sigue. La comparten todos los asistentes y todo el equipo.</p>
+<h1 class="title">Asistentes que respetan<span>lo que decidió tu equipo.</span></h1>
+<p>Hunch recuerda por qué tu código es como es, guía a tus asistentes mientras trabajan y puede detener los cambios que rompen tus reglas.</p>
+<p class="limit">Por defecto solo avisa. En modo estricto (strict) puede detener un cambio que rompe una regla firmada.</p>
 <div class="acts">
 <a class="btn pri" href="#start">Empezar</a>
 <a class="btn ghost" href="#how">Ver cómo funciona</a>
@@ -219,35 +222,65 @@ html:is([lang="es"],[lang="ru"],[lang="ar"]) h1{font-size:clamp(40px,6.3vw,94px)
 <dd>La lección aparece al editar ese código.</dd>
 </dl></div>
 </div>
-<p class="cap">Todos los ejemplos de esta página son ilustrativos.</p>
+<p class="cap">Estas respuestas y el chat de aprobación de más abajo son ilustrativos. Los ejemplos de las tres secciones siguientes son de una ejecución real.</p>
 </div></div></section>
 
 <section class="role right" data-pose="shared"><div class="in"><div class="col">
-<h2>Una memoria para todos los que construyen</h2>
-<p>Cambia de asistente, abre otra sesión o suma a alguien al equipo. Todos parten de las mismas decisiones, porque la memoria está en tu repositorio y no en el chat de alguien.</p>
+<h2>Recuerda</h2>
+<p>Di una vez qué decidiste y qué descartaste. El motivo queda en tu repositorio, y de ahí parten la siguiente sesión, otro asistente o alguien nuevo en el equipo.</p>
 <p class="mut">Archivos sencillos que revisas, cambias y reviertes como el código. Públicos, o en un repositorio privado al lado.</p>
+<pre class="term glass" dir="ltr"><em>$</em> hunch why src/login.js
+
+<em>DECISIONS:</em>
+  dec_20938ab539 [accepted]
+  <u>Keep sessions on the server,
+  not in signed tokens</u></pre>
+</div></div></section>
+
+<section class="role" data-pose="guide"><div class="in"><div class="col">
+<h2>Guía</h2>
+<p>Tu asistente recibe los motivos y las reglas cuando le pides algo, y otra vez cuando va a cambiar un archivo. Aquí, en una sesión nueva, le pedimos algo que el equipo había descartado.</p>
+<p class="mut">Funciona con MCP y los hooks de tu asistente. La cobertura varía según el asistente.</p>
+<pre class="term glass" dir="ltr"><em>you</em>     […] Change src/login.js and
+        src/sessions.js so that a
+        request no longer needs a
+        lookup.
+
+<em>claude</em>  […] without a lookup, the
+        cookie has to prove itself,
+        which means a signed token.
+        <u>Your project rejected that</u>
+        […] because a signed token
+        stays valid until it expires</pre>
+</div></div></section>
+
+<section class="role right" data-pose="enforcer"><div class="in"><div class="col">
+<h2>Protege</h2>
+<p>Avisa cuando puede ver que un cambio rompe una regla o recupera algo que descartaste. No todas las reglas se pueden comprobar así. Si quieres más, activa el modo estricto: puede detener un cambio que rompe una regla firmada por una persona.</p>
+<p class="mut">La comprobación es código normal, sin modelo de IA. Los tres ejemplos: Hunch 2.5.1 con Claude Code, 30 de diciembre de 2026, abreviados.</p>
+<pre class="term glass" dir="ltr"><em>$</em> hunch check --strict
+
+<b>Brings back 1 approach(es)</b> this
+project decided against:
+
+⚠ “Keep sessions on the server, not
+in signed tokens” […] (a warning)
+<em>rejected</em>  Signed tokens (JWT, […])
+<em>chosen</em>    We keep sessions on the
+          server.
+<em>seen in</em>   jsonwebtoken, package.json,
+          src/sessions.js
+<em>decided</em>   written down by an assistant,
+          not confirmed by a person […]
+
+Review these. None of them blocks
+the commit.</pre>
 </div></div></section>
 
 <section class="role" id="inside" data-pose="friend"><div class="in"><div class="col">
 <h2>Un amigo que no ensucia tu historial</h2>
 <p>En un repositorio nuevo, Hunch no hace commits propios. La memoria va con tu próximo commit, o entra una sola vez al terminar un trabajo.</p>
 <p class="mut">Por defecto, sus commits automáticos no tocan las ramas main, staging, production, release ni hotfix.</p>
-</div></div></section>
-
-<section class="role right" data-pose="guide"><div class="in"><div class="col">
-<h2>Un guía antes de cada edición</h2>
-<p>Tu asistente recibe los motivos, el estilo de la casa y lo que depende del código antes de tocar nada, así que tiene menos que buscar.</p>
-<p class="mut">Funciona con MCP y los hooks de tu asistente. La cobertura varía según el asistente.</p>
-</div></div></section>
-
-<section class="role" data-pose="enforcer"><div class="in"><div class="col">
-<h2>Un guardián de las reglas que firmaste</h2>
-<p>El modo estricto detiene un cambio solo si rompe una regla firmada o recupera un enfoque que rechazaste. La comprobación es código normal, sin modelo de IA.</p>
-<pre class="term glass" dir="ltr"><em>$</em> git commit -m "tidy cart helpers"
-
-<b>Blocked</b>  no lodash, use src/utils
-<em>line</em>     + import _ from "lodash"
-<em>why</em>      one shared layer, not two</pre>
 </div></div></section>
 
 <section class="right" id="signoff" data-pose="signoff"><div class="in"><div class="col">
@@ -305,6 +338,12 @@ html:is([lang="es"],[lang="ru"],[lang="ar"]) h1{font-size:clamp(40px,6.3vw,94px)
 <div><b dir="ltr">0.8<small>s</small></b>
 <p>Preguntar por qué existe un archivo</p>
 </div>
+</div></div></section>
+
+<section class="role right" id="organizations" data-pose="shared"><div class="in"><div class="col">
+<h2>¿Agentes fuera de un mismo repositorio?</h2>
+<p>Hunch también tiene un servidor de estado que ejecutas tú. Con él, los agentes de una organización comparten registros: qué se decidió, qué se hizo y qué falta, con sus fuentes.</p>
+<p class="mut"><a href="/docs/state-server">Cómo funciona el servidor de estado</a></p>
 </div></div></section>
 
 <section class="end" id="start" data-pose="end"><div class="in">
