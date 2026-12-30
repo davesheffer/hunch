@@ -148,7 +148,7 @@ html:is([lang="es"],[lang="ru"],[lang="ar"]) h1{font-size:clamp(38px,5.4vw,82px)
 <header class="hero" data-pose="hero"><div class="in"><div class="copy">
 <h1 class="title">Asistentes que respetan<span>lo que decidió tu equipo.</span></h1>
 <p>Hunch recuerda por qué tu código es como es, guía a tus asistentes mientras trabajan y puede detener los cambios que rompen tus reglas.</p>
-<p class="limit">Solo avisa hasta que una persona firma la regla.</p>
+<p class="limit">Por defecto solo avisa. En modo estricto (strict) puede detener un cambio que rompe una regla firmada.</p>
 <div class="acts">
 <a class="btn pri" href="#start">Empezar</a>
 <a class="btn ghost" href="#how">Ver cómo funciona</a>
@@ -252,7 +252,7 @@ html:is([lang="es"],[lang="ru"],[lang="ar"]) h1{font-size:clamp(38px,5.4vw,82px)
 
 <section class="role right" data-pose="enforcer"><div class="in"><div class="col">
 <h2>Protege</h2>
-<p>Se da cuenta cuando un cambio rompe una regla o recupera algo que descartaste. Al principio es un aviso. Cuando una persona firma, el modo estricto y la comprobación del pull request pueden detener el cambio.</p>
+<p>Se da cuenta cuando un cambio rompe una regla o recupera algo que descartaste. Al principio es un aviso. Si quieres más, activa el modo estricto: puede detener un cambio que rompe una regla firmada por una persona.</p>
 <p class="mut">La comprobación es código normal, sin modelo de IA. Los tres ejemplos: Hunch 2.5.1 con Claude Code, 30 de diciembre de 2026, abreviados.</p>
 <pre class="term glass" dir="ltr"><em>$</em> hunch check --strict
 

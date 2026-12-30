@@ -148,7 +148,7 @@ html:is([lang="es"],[lang="ru"],[lang="ar"]) h1{font-size:clamp(38px,5.4vw,82px)
 <header class="hero" data-pose="hero"><div class="in"><div class="copy">
 <h1 class="title">עוזרי קוד שמכבדים<span>את מה שהצוות החליט.</span></h1>
 <p>Hunch זוכר למה הקוד שלכם נראה כמו שהוא, מכוון את עוזרי הקוד בזמן העבודה, ויכול לעצור שינויים ששוברים את הכללים שלכם.</p>
-<p class="limit">כל עוד אדם לא חתם על הכלל, Hunch רק מזהיר.</p>
+<p class="limit">כברירת מחדל Hunch רק מזהיר. במצב קפדני (strict) הוא יכול לעצור שינוי ששובר כלל חתום.</p>
 <div class="acts">
 <a class="btn pri" href="#start">מתחילים</a>
 <a class="btn ghost" href="#how">לראות איך זה עובד</a>
@@ -252,7 +252,7 @@ html:is([lang="es"],[lang="ru"],[lang="ar"]) h1{font-size:clamp(38px,5.4vw,82px)
 
 <section class="role right" data-pose="enforcer"><div class="in"><div class="col">
 <h2>הוא שומר</h2>
-<p>הוא שם לב כששינוי שובר כלל או מחזיר משהו שפסלתם. בהתחלה זו רק אזהרה. אחרי שאדם חותם, מצב קפדני והבדיקה של ה-pull request יכולים לעצור את השינוי.</p>
+<p>הוא שם לב כששינוי שובר כלל או מחזיר משהו שפסלתם. בהתחלה זו רק אזהרה. רוצים יותר? הפעילו מצב קפדני, והוא יוכל לעצור שינוי ששובר כלל שאדם חתם עליו.</p>
 <p class="mut">הבדיקה היא קוד רגיל, בלי מודל AI. כל שלוש הדוגמאות: Hunch 2.5.1 עם Claude Code,‏ 30 בדצמבר 2026, מקוצרות.</p>
 <pre class="term glass" dir="ltr"><em>$</em> hunch check --strict
 

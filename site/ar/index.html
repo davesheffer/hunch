@@ -148,7 +148,7 @@ html:is([lang="es"],[lang="ru"],[lang="ar"]) h1{font-size:clamp(38px,5.4vw,82px)
 <header class="hero" data-pose="hero"><div class="in"><div class="copy">
 <h1 class="title">مساعدو برمجة<span>يحترمون ما قرّره فريقك.</span></h1>
 <p>يتذكّر Hunch لماذا شيفرتك على ما هي عليه، ويوجّه مساعدي البرمجة أثناء عملهم، ويمكنه إيقاف التغييرات التي تخالف قواعدك.</p>
-<p class="limit">يكتفي بالتحذير إلى أن يوقّع شخص على القاعدة.</p>
+<p class="limit">يكتفي بالتحذير افتراضيًا. في الوضع الصارم (strict) يمكنه إيقاف تغيير يخالف قاعدة موقّعة.</p>
 <div class="acts">
 <a class="btn pri" href="#start">ابدأ الآن</a>
 <a class="btn ghost" href="#how">شاهده يعمل</a>
@@ -252,7 +252,7 @@ html:is([lang="es"],[lang="ru"],[lang="ar"]) h1{font-size:clamp(38px,5.4vw,82px)
 
 <section class="role right" data-pose="enforcer"><div class="in"><div class="col">
 <h2>يحمي</h2>
-<p>ينتبه حين يخالف تغيير قاعدة أو يعيد شيئًا رفضتَه. في البداية يكون ذلك تحذيرًا. وبعد أن يوقّع شخص، يمكن للوضع الصارم ولفحص طلب الدمج إيقاف التغيير.</p>
+<p>ينتبه حين يخالف تغيير قاعدة أو يعيد شيئًا رفضتَه. في البداية يكون ذلك تحذيرًا. وإن أردت أكثر، فعّل الوضع الصارم: يمكنه إيقاف تغيير يخالف قاعدة وقّعها شخص.</p>
 <p class="mut">الفحص شيفرة عادية بلا نموذج ذكاء اصطناعي. الأمثلة الثلاثة: Hunch 2.5.1 مع Claude Code،‏ 30 ديسمبر 2026، مختصرة.</p>
 <pre class="term glass" dir="ltr"><em>$</em> hunch check --strict
 
