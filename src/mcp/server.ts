@@ -3808,7 +3808,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const broken = new Map<string, string>();
         let unread = "";
         if (said) try {
-          const graph = scanRepo(store, root, { churn: false, source: commit ? { kind: "commit", ref: commit } : base ? { kind: "base" } : { kind: working ? "working" : "staged" } });
+          const graph = scanRepo(store, root, { history: false, source: commit ? { kind: "commit", ref: commit } : base ? { kind: "base" } : { kind: working ? "working" : "staged" } });
           assertCompleteRepoScan(graph);
           for (const c of [...checkConformance(store, { graph }), ...checkConformance(store, { graph, decisions: dropped })]) if (!c.satisfied && !c.draft) broken.set(`${c.decision} ${c.detail}`, `- ${c.decision} "${c.title}": ${c.detail}`);
         } catch (e) { unread = `**What decisions say about the structure could not be checked**: ${(e as Error).message.split("\n")[0]}\n\n`; }
@@ -4115,7 +4115,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const semanticSource = exactCommit ? { kind: "commit" as const, ref: exactCommit }
           : workspace === "staged" ? { kind: "staged" as const }
             : { kind: "working" as const };
-        const graphScan = scanRepo(store, root, { churn: false, source: semanticSource });
+        const graphScan = scanRepo(store, root, { history: false, source: semanticSource });
         assertCompleteRepoScan(graphScan);
         const snapshot = sourceGraphSnapshot(root, graphScan.source, graphScan.symbols, graphScan.edges, graphScan.components);
         const receipts = new ConstitutionService(store, root)

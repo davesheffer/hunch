@@ -502,7 +502,7 @@ export function registerPolicyCommands(program: Command): void {
         const semanticSource = exactCommit ? { kind: "commit" as const, ref: exactCommit }
           : opts.staged ? { kind: "staged" as const }
             : { kind: "working" as const };
-        const graphScan = scanRepo(store, root, { churn: false, source: semanticSource });
+        const graphScan = scanRepo(store, root, { history: false, source: semanticSource });
         assertCompleteRepoScan(graphScan);
         const snapshot = sourceGraphSnapshot(root, graphScan.source, graphScan.symbols, graphScan.edges, graphScan.components);
         const results = service.evaluate({ id, activeOnly: opts.active, publicOnly: opts.publicOnly, behavior, snapshot });

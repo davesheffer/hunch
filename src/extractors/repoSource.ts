@@ -13,7 +13,9 @@ const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "build", ".hunch", "c
 const ORDINARY_BLOB_MODES = new Set(["100644", "100755"]);
 const GIT_MAX_LISTING_BYTES = 64 * 1024 * 1024;
 const GIT_MAX_BLOB_BATCH_BYTES = 64 * 1024 * 1024;
-const GIT_MAX_BLOB_BATCH_ITEMS = 128;
+// Bytes bound the memory; this bounds the list of names. Each batch starts a git process, which on
+// Windows costs tens of milliseconds (#776).
+const GIT_MAX_BLOB_BATCH_ITEMS = 2048;
 
 export type RepoScanSource =
   | { kind: "checkout" }
