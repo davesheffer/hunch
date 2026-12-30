@@ -4,11 +4,12 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Hunch — общая память для ИИ-агентов</title>
-  <meta name="description" content="Память вашего проекта в Git: что вы решили, что отвергли, как связан код и по каким правилам он живёт. Общая для всех ИИ-помощников и всей команды." />
-  <meta property="og:title" content="Hunch — общая память для ИИ-агентов" />
-  <meta property="og:description" content="Ваши агенты забывают. Hunch помнит: что вы решили, что отвергли и как связан код. В вашем Git-репозитории, для всех, кто создаёт продукт." />
+  <title>Hunch — помощники, которые уважают решения вашей команды</title>
+  <meta name="description" content="Hunch помнит, почему ваш код устроен именно так, направляет помощников во время работы и может остановить изменения, которые нарушают ваши правила." />
+  <meta property="og:title" content="Hunch — помощники, которые уважают решения вашей команды" />
+  <meta property="og:description" content="Hunch помнит, почему ваш код устроен именно так, направляет помощников во время работы и может остановить изменения, которые нарушают ваши правила." />
 <meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
+<meta name="twitter:card" content="summary_large_image" />
 <meta property="og:url" content="https://www.hunchmemory.com/ru" />
 <meta property="og:locale" content="ru_RU" />
 <link rel="canonical" href="https://www.hunchmemory.com/ru" />
@@ -35,7 +36,7 @@ body{margin:0;color:var(--ink);font:18px/1.6 var(--sans);overflow-x:clip;backgro
 #dna{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
 main,footer{position:relative;z-index:1}main{overflow-x:clip}main:focus{outline:0}[hidden]{display:none!important}
 h1,h2,h3{font-family:var(--head);margin:0;letter-spacing:-.04em;line-height:1.02;font-weight:500;text-wrap:balance}
-h1{font-size:clamp(46px,7.4vw,112px)}h1 span{display:block;color:var(--glow)}
+h1{font-size:clamp(40px,5.7vw,86px)}h1 span{display:block;color:var(--glow)}
 h2{font-size:clamp(36px,5vw,72px)}h3{font-size:24px;letter-spacing:-.02em;line-height:1.15}
 p{margin:0;max-width:54ch}.mut{color:var(--mut)}a{color:var(--glow)}
 code,pre{font-family:var(--mono)}pre{margin:0;overflow-x:auto}
@@ -62,6 +63,7 @@ section h2+p{margin-top:24px;font-size:20px;color:#d3e6dc}
 .answer{padding:34px 30px 30px;min-height:330px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:28px 60px;align-content:center}.answer h3{font-size:clamp(28px,3.1vw,42px);line-height:1.08;margin-bottom:18px}.answer code{font-size:15px;color:var(--mut)}
 .answer dl{font-size:18px;align-content:center;gap:14px 22px}
 dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 18px;font-size:16px;line-height:1.45}dt{color:var(--mut)}dd{margin:0}
+.hero p.limit{margin-top:14px;font-size:17px;color:var(--mut)}
 .cap{font-size:14px;color:var(--mut);padding:0 22px 18px;max-width:none}
 
 .role{min-height:88svh}.role h2{font-size:clamp(34px,4.4vw,62px)}
@@ -105,9 +107,9 @@ html[lang="he"]{--sans:"IBM Plex Sans Hebrew","IBM Plex Sans",system-ui,sans-ser
 html[lang="ar"]{--sans:"IBM Plex Sans Arabic","IBM Plex Sans",system-ui,sans-serif;--head:"IBM Plex Sans Arabic","Space Grotesk",system-ui,sans-serif}
 html[lang="ru"]{--head:"IBM Plex Sans",system-ui,sans-serif}
 html[dir="rtl"] :is(h1,h2,h3,.brand,q){letter-spacing:0}html[lang="ar"] :is(h1,h2){line-height:1.22}html[lang="he"] :is(h1,h2){line-height:1.1}
-html:is([lang="es"],[lang="ru"],[lang="ar"]) h1{font-size:clamp(40px,6.3vw,94px)}html[lang="ru"] h2{font-size:clamp(32px,4.3vw,60px)}
+html:is([lang="es"],[lang="ru"],[lang="ar"]) h1{font-size:clamp(38px,5.4vw,82px)}html[lang="ru"] h2{font-size:clamp(32px,4.3vw,60px)}
 /* The phone opening is as big as the desktop one: the DNA runs behind a full-width headline, and the veil thickens under the small text. */
-@media(max-width:520px){h1{font-size:15.2vw!important;line-height:.98}html[lang="he"] h1{font-size:14.2vw!important;line-height:1.06}html[lang="ar"] h1{font-size:14.2vw!important;line-height:1.2}html[lang="ru"] h1{font-size:13.3vw!important}
+@media(max-width:520px){h1{font-size:11vw!important;line-height:1}html[lang="he"] h1{font-size:11vw!important;line-height:1.06}html[lang="ar"] h1{font-size:11vw!important;line-height:1.2}html[lang="ru"] h1{font-size:10vw!important}
 .hero{padding-bottom:5svh}.hero p{position:relative;font-size:17px;line-height:1.5;margin-top:22px}
 .copy::before{background:rgba(4,11,8,.3);-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px)}
 .hero p::before{content:"";position:absolute;z-index:-1;inset:-30px calc(-1*max(6vw,20px)) -110px;background:rgba(4,11,8,.6);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);-webkit-mask:linear-gradient(transparent,#000 40px calc(100% - 40px),transparent);mask:linear-gradient(transparent,#000 40px calc(100% - 40px),transparent)}}
@@ -144,8 +146,9 @@ html:is([lang="es"],[lang="ru"],[lang="ar"]) h1{font-size:clamp(40px,6.3vw,94px)
 
 <main id="main" tabindex="-1">
 <header class="hero" data-pose="hero"><div class="in"><div class="copy">
-<h1 class="title">Ваши агенты забывают.<span>Hunch помнит.</span></h1>
-<p>Hunch — это память вашего проекта: что вы решили, что отвергли, как связан код и по каким правилам он живёт. Она общая для всех помощников и всей команды.</p>
+<h1 class="title">Помощники, которые<span>уважают решения команды.</span></h1>
+<p>Hunch помнит, почему ваш код устроен именно так, направляет помощников во время работы и может остановить изменения, которые нарушают ваши правила.</p>
+<p class="limit">По умолчанию Hunch только предупреждает. В строгом режиме (strict) он может остановить изменение, которое нарушает подписанное правило.</p>
 <div class="acts">
 <a class="btn pri" href="#start">Начать</a>
 <a class="btn ghost" href="#how">Посмотреть в деле</a>
@@ -218,35 +221,65 @@ html:is([lang="es"],[lang="ru"],[lang="ar"]) h1{font-size:clamp(40px,6.3vw,94px)
 <dd>Этот урок всплывает при правке этого кода.</dd>
 </dl></div>
 </div>
-<p class="cap">Все примеры на этой странице условные.</p>
+<p class="cap">Эти ответы и чат с подтверждением ниже условные. Примеры в трёх следующих разделах — из настоящего запуска.</p>
 </div></div></section>
 
 <section class="role right" data-pose="shared"><div class="in"><div class="col">
-<h2>Одна память для всех, кто создаёт</h2>
-<p>Смените помощника, откройте новую сессию или позовите коллегу. Все начинают с одних и тех же решений: память лежит в вашем репозитории, а не в чьём-то чате.</p>
+<h2>Он помнит</h2>
+<p>Скажите один раз, что вы решили и что отвергли. Причина остаётся в репозитории, и с неё начинают следующая сессия, другой помощник или новый коллега.</p>
 <p class="mut">Обычные файлы: их можно проверять, менять и откатывать, как код. Держите их открытыми или в отдельном приватном репозитории.</p>
+<pre class="term glass" dir="ltr"><em>$</em> hunch why src/login.js
+
+<em>DECISIONS:</em>
+  dec_20938ab539 [accepted]
+  <u>Keep sessions on the server,
+  not in signed tokens</u></pre>
+</div></div></section>
+
+<section class="role" data-pose="guide"><div class="in"><div class="col">
+<h2>Он направляет</h2>
+<p>Помощник получает причины и правила, когда вы о чём-то просите, и ещё раз, когда собирается изменить файл. Здесь в новой сессии его попросили о том, что команда уже отвергла.</p>
+<p class="mut">Работает через MCP и хуки помощника. Охват зависит от помощника.</p>
+<pre class="term glass" dir="ltr"><em>you</em>     […] Change src/login.js and
+        src/sessions.js so that a
+        request no longer needs a
+        lookup.
+
+<em>claude</em>  […] without a lookup, the
+        cookie has to prove itself,
+        which means a signed token.
+        <u>Your project rejected that</u>
+        […] because a signed token
+        stays valid until it expires</pre>
+</div></div></section>
+
+<section class="role right" data-pose="enforcer"><div class="in"><div class="col">
+<h2>Он защищает</h2>
+<p>Он предупреждает, когда может увидеть, что изменение нарушает правило или возвращает то, что вы отвергли. Не каждое правило можно проверить так. Если нужно больше, включите строгий режим: он может остановить изменение, которое нарушает подписанное человеком правило.</p>
+<p class="mut">Проверка — обычный код без ИИ-модели. Все три примера: Hunch 2.5.1 и Claude Code, 30 декабря 2026 года, сокращены.</p>
+<pre class="term glass" dir="ltr"><em>$</em> hunch check --strict
+
+<b>Brings back 1 approach(es)</b> this
+project decided against:
+
+⚠ “Keep sessions on the server, not
+in signed tokens” […] (a warning)
+<em>rejected</em>  Signed tokens (JWT, […])
+<em>chosen</em>    We keep sessions on the
+          server.
+<em>seen in</em>   jsonwebtoken, package.json,
+          src/sessions.js
+<em>decided</em>   written down by an assistant,
+          not confirmed by a person […]
+
+Review these. None of them blocks
+the commit.</pre>
 </div></div></section>
 
 <section class="role" id="inside" data-pose="friend"><div class="in"><div class="col">
 <h2>Друг, который не лезет в вашу историю</h2>
 <p>В новом репозитории Hunch не делает собственных коммитов. Память уходит вместе с вашим следующим коммитом или один раз, когда работа завершена.</p>
 <p class="mut">По умолчанию автоматические коммиты не попадают в ветки main, staging, production, release и hotfix.</p>
-</div></div></section>
-
-<section class="role right" data-pose="guide"><div class="in"><div class="col">
-<h2>Проводник перед каждой правкой</h2>
-<p>Помощник узнаёт причины, ваш стиль и что ещё зависит от кода до того, как что-то тронет, поэтому искать ему приходится меньше.</p>
-<p class="mut">Работает через MCP и хуки помощника. Охват зависит от помощника.</p>
-</div></div></section>
-
-<section class="role" data-pose="enforcer"><div class="in"><div class="col">
-<h2>Страж правил, которые вы подписали</h2>
-<p>Строгий режим останавливает изменение, только если оно нарушает подписанное правило или возвращает отвергнутый подход. Проверка — обычный код без ИИ-модели.</p>
-<pre class="term glass" dir="ltr"><em>$</em> git commit -m "tidy cart helpers"
-
-<b>Blocked</b>  no lodash, use src/utils
-<em>line</em>     + import _ from "lodash"
-<em>why</em>      one shared layer, not two</pre>
 </div></div></section>
 
 <section class="right" id="signoff" data-pose="signoff"><div class="in"><div class="col">
@@ -285,6 +318,12 @@ html:is([lang="es"],[lang="ru"],[lang="ar"]) h1{font-size:clamp(40px,6.3vw,94px)
 <div><b dir="ltr">0.8<small>s</small></b>
 <p>Вопрос, зачем нужен файл</p>
 </div>
+</div></div></section>
+
+<section class="role right" id="organizations" data-pose="shared"><div class="in"><div class="col">
+<h2>Агенты работают не в одном репозитории?</h2>
+<p>У Hunch есть и сервер состояния, который вы запускаете сами. Через него агенты организации делятся записями: что решено, что сделано и что ещё предстоит, с источниками.</p>
+<p class="mut"><a href="/docs/state-server">Как работает сервер состояния</a></p>
 </div></div></section>
 
 <section class="end" id="start" data-pose="end"><div class="in">

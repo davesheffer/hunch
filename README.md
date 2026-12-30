@@ -1,6 +1,8 @@
 # Hunch
 
-**Hunch is memory for your coding assistants.**
+**Coding assistants that respect what your team decided.**
+
+Hunch remembers why your code is the way it is, guides your coding assistants as they work, and can stop changes that break your rules. It only warns by default. In strict mode it can stop a change that breaks a signed rule.
 
 [![npm version](https://img.shields.io/npm/v/@davesheffer/hunch?color=2742ff&label=npm)](https://www.npmjs.com/package/@davesheffer/hunch)
 [![GitHub stars](https://img.shields.io/github/stars/davesheffer/hunch?color=2742ff&label=%E2%98%85%20star)](https://github.com/davesheffer/hunch)
@@ -12,9 +14,11 @@
 
 ![Hunch refuses a staged change that imports lodash, citing the blocking rule it breaks](site/assets/hunch-blocks-it.gif)
 
+*Strict mode, which you turn on yourself. By default this is a warning.*
+
 - **It remembers** why your code is the way it is: decisions and what was turned down, bugs, rules, open problems and thoughts that are not settled yet.
 - **It guides** your assistant by handing it the right part of that memory when you ask something, and when it is about to change a file.
-- **It protects** what you decided: it warns when a change breaks a rule or brings back something you turned down. Once a person has signed a rule, Hunch can stop such a change.
+- **It protects** what you decided: it warns when a change breaks a rule or brings back something you turned down. You decide what happens next.
 
 The memory lives in your git repository, as files. It works with Claude Code, Codex, Cursor, VS Code with Copilot, Windsurf, Antigravity and any other assistant that can use MCP tools. You need no account.
 
