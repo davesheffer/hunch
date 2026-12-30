@@ -936,10 +936,12 @@ export class JsonStore {
 
   /** loadAll without the copies that have no file in this checkout (store/keptRecords.ts). For
    *  what is written into a committed file: another worktree's uncommitted record is told to
-   *  assistants here, but it isn't this branch's to publish (#783). Read-only, like loadAll. */
-  loadFiles<K extends EntityKind>(kind: K): EntityFor[K][] {
+   *  assistants here, but it isn't this branch's to publish (#783). `waiting`: with the copies the
+   *  next commit of this branch carries. Read-only, like loadAll. */
+  loadFiles<K extends EntityKind>(kind: K, waiting = false): EntityFor[K][] {
     const all = this.loadAll(kind);
-    return all.slice(0, this.cache.get(kind)?.files);
+    const files = all.slice(0, this.cache.get(kind)?.files);
+    return waiting && this.kept && files.length < all.length ? [...files, ...this.fromKept(kind, this.kept.ofThisBranch(kind))] : files;
   }
 
   /** The files loadAll(kind) skipped as corrupt or invalid (stray copies and merge

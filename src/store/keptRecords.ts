@@ -12,11 +12,13 @@
  * clone or push can carry them. Removing a record through Hunch removes the copy. Best effort
  * throughout: a copy that can't be written never fails the capture.
  */
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { withoutCaptureLog, writeFileAtomic } from "../core/io.js";
 import type { EntityKind } from "../core/types.js";
+import { foreignRepoEnv } from "../extractors/git.js";
 import { branchTip, headOf } from "../extractors/headfile.js";
 import { keptHere } from "../extractors/keptHere.js";
 import { commonDir } from "./personalHome.js";
@@ -157,6 +159,24 @@ export class KeptRecords {
   /** Records of one kind that this checkout tells although it has no file for them. */
   records(kind: EntityKind): KeptEntry[] {
     return isKept(kind) ? [...this.here().values()].filter((e) => e.path.startsWith(`${kind}/`)) : [];
+  }
+
+  private waiting: { here: ReadonlyMap<string, KeptEntry>; entries: KeptEntry[] } | null = null;
+  /** Of `records`, the ones made on the checked-out branch: with next-commit its next commit always
+   *  carries their files (sync.ts ridesAlong), unless Git ignores them. */
+  ofThisBranch(kind: EntityKind): KeptEntry[] {
+    const here = this.here();
+    if (this.waiting?.here !== here) {
+      const { branch } = headOf(this.root);
+      let entries = branch ? [...here.values()].filter((e) => e.branch === branch) : [];
+      if (entries.length) {
+        const r = spawnSync("git", ["-C", this.hunch, "check-ignore", "-z", "--stdin"], { env: foreignRepoEnv(process.env), encoding: "utf8", windowsHide: true, timeout: 10_000, input: `${entries.map((e) => e.path).join("\0")}\0` });
+        const ignored = new Set((r.stdout ?? "").split("\0"));
+        entries = r.status === 0 || r.status === 1 ? entries.filter((e) => !ignored.has(e.path)) : []; // git can't say: count files only
+      }
+      this.waiting = { here, entries };
+    }
+    return this.waiting.entries.filter((e) => e.path.startsWith(`${kind}/`));
   }
 
   /** "" while nothing is missing, so the store's revision marks stay what they were. */

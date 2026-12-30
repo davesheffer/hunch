@@ -3,7 +3,7 @@
  *  assistants, but never written there (#783). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { cleanupDir, isolatedCliEnv, tempDir } from "./fixtures.js";
@@ -13,6 +13,8 @@ import { HunchStore } from "../src/store/hunchStore.js";
 import { hunchPaths } from "../src/core/paths.js";
 import { renderHunchSection } from "../src/integrations/claudemd.js";
 import { GROUNDING_DOC_PATHS } from "../src/integrations/providers.js";
+import { installPreCommitHook } from "../src/integrations/hooks.js";
+import { flushCapture } from "../src/integrations/sync.js";
 import type { Decision, Finding } from "../src/core/types.js";
 
 const finding = (id: string): Finding => ({
@@ -28,7 +30,7 @@ const decision = (id: string): Decision => ({
 
 /** `main` with one committed rule and up-to-date instruction files, then a rule, a decision and a
  *  finding recorded there without a commit, and a linked worktree on a new branch from main. */
-function fixture(t: { after: (fn: () => void) => void }) {
+function fixture(t: { after: (fn: () => void) => void }, autoCommit: false | "next-commit" = false) {
   const base = tempDir("hunch-own-records-");
   t.after(() => cleanupDir(base));
   const env: NodeJS.ProcessEnv = { ...isolatedCliEnv(base), HUNCH_PRIVATE_DIR: "" };
@@ -45,7 +47,7 @@ function fixture(t: { after: (fn: () => void) => void }) {
   git(main, "init", "-q", "-b", "main");
   writeFileSync(join(main, ".gitignore"), ".hunch-cache/\n.hunch/*.sqlite*\n");
   writeFileSync(join(main, "a.ts"), "export const a = 1;\n");
-  writeFileSync(join(main, ".hunch", "config.json"), JSON.stringify({ auto_commit: false }));
+  writeFileSync(join(main, ".hunch", "config.json"), JSON.stringify({ auto_commit: autoCommit }));
   const block = open(main, (s) => {
     s.json.ensureDirs();
     s.json.put("constraints", mkConstraint({ id: "con_committed1", statement: "OWN_COMMITTED_RULE", severity: "warning" }));
@@ -65,7 +67,7 @@ function fixture(t: { after: (fn: () => void) => void }) {
   });
   git(main, "worktree", "add", "-q", linked, "-b", "side", "main");
   const docs = (root: string): string[] => GROUNDING_DOC_PATHS.map((doc) => readFileSync(join(root, doc), "utf8"));
-  return { main, linked, git, open, refresh, docs };
+  return { base, env, main, linked, git, open, refresh, docs };
 }
 
 test("a refresh in a worktree leaves out what another worktree recorded and never committed", (t) => {
@@ -91,4 +93,35 @@ test("the checkout that holds the files still counts and lists them", (t) => {
     assert.match(text, /WAITING_RULE/, GROUNDING_DOC_PATHS[i]);
     assert.match(text, /\*\*1 decisions, 0 bugs, 2 constraints, 0 components, 0 policies, 1 open findings\*\*/, GROUNDING_DOC_PATHS[i]);
   }
+});
+
+/** With next-commit a waiting record leaves the disk of a linked worktree, and the next commit of
+ *  its branch brings the file. The block has to match what that commit carries. */
+test("next-commit: a waiting record of this branch stays in the block, another branch's doesn't", (t) => {
+  const { base, env, main, linked, git, open, refresh, docs } = fixture(t, "next-commit");
+  const cli = (cwd: string, ...args: string[]) => spawnSync(process.execPath, [...hunchCliArgs(), ...args], { cwd, env, encoding: "utf8" });
+  installPreCommitHook(main, [process.execPath, ...hunchCliArgs()].map((a) => (a.startsWith("--") ? a : `"${a.replace(/\\/g, "/")}"`)).join(" "));
+  open(linked, (s) => {
+    s.json.put("constraints", mkConstraint({ id: "con_ofside111", statement: "SIDE_RULE", severity: "warning", status: "draft" }));
+    flushCapture(s, hunchPaths(linked).hunch, false, "hunch: capture");
+  });
+  cli(linked, "workspaces", "snapshot", "--quiet"); // what the post-checkout hook runs
+  assert.ok(!existsSync(join(linked, ".hunch", "constraints", "con_ofside111.json")), "the record waits outside the checkout");
+
+  refresh(linked);
+  for (const [i, text] of docs(linked).entries()) {
+    assert.match(text, /SIDE_RULE/, GROUNDING_DOC_PATHS[i]);
+    assert.match(text, /\*\*0 decisions, 0 bugs, 2 constraints, 0 components, 0 policies\*\*/, GROUNDING_DOC_PATHS[i]);
+    assert.doesNotMatch(text, /WAITING_RULE/, GROUNDING_DOC_PATHS[i]);
+  }
+
+  writeFileSync(join(linked, "a.ts"), "export const a = 2;\n");
+  git(linked, "add", "-u");
+  git(linked, "commit", "-q", "-m", "work");
+  const carried = git(linked, "show", "--name-only", "--format=", "HEAD").split("\n");
+  assert.ok(carried.includes(".hunch/constraints/con_ofside111.json") && carried.includes("CLAUDE.md"), carried.join(" "));
+  const clone = join(base, "clone");
+  git(base, "clone", "-q", "-b", "side", main, clone);
+  const check = cli(clone, "grounding");
+  assert.equal(check.status, 0, `${check.stdout}${check.stderr}`);
 });
