@@ -2,947 +2,947 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://www.hunchmemory.com/</loc>
-    <lastmod>2026-11-11</lastmod>
+    <lastmod>2026-12-27</lastmod>
     <priority>1.0</priority>
   </url>
   <url>
     <loc>https://www.hunchmemory.com/ar</loc>
-    <lastmod>2026-09-14</lastmod>
+    <lastmod>2026-12-27</lastmod>
     <priority>0.8</priority>
   </url>
   <url>
     <loc>https://www.hunchmemory.com/ar/blog</loc>
-    <lastmod>2026-09-14</lastmod>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ar/blog/post?slug=agent-audits-its-own-memory</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ar/blog/agent-audits-its-own-memory</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ar/blog/post?slug=agents-md-is-lying-to-your-agent</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ar/blog/agents-md-is-lying-to-your-agent</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ar/blog/post?slug=ai-code-review-is-not-enough</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ar/blog/ai-code-review-is-not-enough</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ar/blog/post?slug=ai-ignores-your-architecture</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ar/blog/ai-ignores-your-architecture</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ar/blog/post?slug=architectural-conformance-explained</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ar/blog/architectural-conformance-explained</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ar/blog/post?slug=change-gate-private-workflows</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ar/blog/change-gate-private-workflows</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ar/blog/post?slug=configuration-joins-the-graph</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ar/blog/configuration-joins-the-graph</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ar/blog/post?slug=conformance-in-ci-in-5-minutes</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ar/blog/conformance-in-ci-in-5-minutes</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ar/blog/post?slug=exports-that-notice-when-they-rot</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ar/blog/exports-that-notice-when-they-rot</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ar/blog/post?slug=just-put-it-in-the-prompt</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ar/blog/just-put-it-in-the-prompt</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ar/blog/post?slug=knowledge-vs-state</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ar/blog/knowledge-vs-state</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ar/blog/post?slug=memory-that-travels-with-your-code</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ar/blog/memory-that-travels-with-your-code</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ar/blog/post?slug=memory-you-never-babysit</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ar/blog/memory-you-never-babysit</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ar/blog/post?slug=never-twice</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ar/blog/never-twice</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ar/blog/post?slug=one-memory-for-the-whole-team</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ar/blog/one-memory-for-the-whole-team</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ar/blog/post?slug=only-blocks-if-you-signed</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ar/blog/only-blocks-if-you-signed</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ar/blog/post?slug=prevent-and-catch</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ar/blog/prevent-and-catch</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ar/blog/post?slug=python-joins-the-graph</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ar/blog/python-joins-the-graph</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ar/blog/post?slug=skills-are-never-read</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ar/blog/skills-are-never-read</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ar/blog/post?slug=testing-hunch-memory-safety</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ar/blog/testing-hunch-memory-safety</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ar/blog/post?slug=the-receipt</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ar/blog/the-receipt</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ar/blog/post?slug=the-road-to-2-2</loc>
-    <lastmod>2026-12-26</lastmod>
+    <loc>https://www.hunchmemory.com/ar/blog/the-road-to-2-2</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ar/blog/post?slug=the-state-layer</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ar/blog/the-state-layer</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ar/blog/post?slug=the-violation-your-linter-cant-see</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ar/blog/the-violation-your-linter-cant-see</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
     <loc>https://www.hunchmemory.com/ar/changelog</loc>
-    <lastmod>2026-09-14</lastmod>
+    <lastmod>2026-12-29</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
     <loc>https://www.hunchmemory.com/blog</loc>
-    <lastmod>2026-12-26</lastmod>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/blog/post?slug=agent-audits-its-own-memory</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/blog/agent-audits-its-own-memory</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/blog/post?slug=agents-md-is-lying-to-your-agent</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/blog/agents-md-is-lying-to-your-agent</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/blog/post?slug=ai-code-review-is-not-enough</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/blog/ai-code-review-is-not-enough</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/blog/post?slug=ai-ignores-your-architecture</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/blog/ai-ignores-your-architecture</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/blog/post?slug=architectural-conformance-explained</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/blog/architectural-conformance-explained</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/blog/post?slug=change-gate-private-workflows</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/blog/change-gate-private-workflows</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/blog/post?slug=configuration-joins-the-graph</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/blog/configuration-joins-the-graph</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/blog/post?slug=conformance-in-ci-in-5-minutes</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/blog/conformance-in-ci-in-5-minutes</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/blog/post?slug=exports-that-notice-when-they-rot</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/blog/exports-that-notice-when-they-rot</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/blog/post?slug=just-put-it-in-the-prompt</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/blog/just-put-it-in-the-prompt</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/blog/post?slug=knowledge-vs-state</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/blog/knowledge-vs-state</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/blog/post?slug=memory-that-travels-with-your-code</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/blog/memory-that-travels-with-your-code</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/blog/post?slug=memory-you-never-babysit</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/blog/memory-you-never-babysit</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/blog/post?slug=never-twice</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/blog/never-twice</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/blog/post?slug=one-memory-for-the-whole-team</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/blog/one-memory-for-the-whole-team</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/blog/post?slug=only-blocks-if-you-signed</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/blog/only-blocks-if-you-signed</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/blog/post?slug=prevent-and-catch</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/blog/prevent-and-catch</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/blog/post?slug=python-joins-the-graph</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/blog/python-joins-the-graph</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/blog/post?slug=skills-are-never-read</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/blog/skills-are-never-read</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/blog/post?slug=testing-hunch-memory-safety</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/blog/testing-hunch-memory-safety</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/blog/post?slug=the-receipt</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/blog/the-receipt</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/blog/post?slug=the-road-to-2-2</loc>
-    <lastmod>2026-12-26</lastmod>
+    <loc>https://www.hunchmemory.com/blog/the-road-to-2-2</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/blog/post?slug=the-state-layer</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/blog/the-state-layer</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/blog/post?slug=the-violation-your-linter-cant-see</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/blog/the-violation-your-linter-cant-see</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
     <loc>https://www.hunchmemory.com/changelog</loc>
-    <lastmod>2026-12-26</lastmod>
+    <lastmod>2026-12-29</lastmod>
     <priority>0.8</priority>
   </url>
   <url>
     <loc>https://www.hunchmemory.com/compare</loc>
-    <lastmod>2026-12-26</lastmod>
+    <lastmod>2026-12-27</lastmod>
     <priority>0.8</priority>
   </url>
   <url>
     <loc>https://www.hunchmemory.com/docs</loc>
-    <lastmod>2026-12-26</lastmod>
+    <lastmod>2026-12-29</lastmod>
     <priority>0.8</priority>
   </url>
   <url>
     <loc>https://www.hunchmemory.com/docs/ask-hunch</loc>
-    <lastmod>2026-12-26</lastmod>
-    <priority>0.7</priority>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
   </url>
   <url>
     <loc>https://www.hunchmemory.com/docs/assistant-help</loc>
-    <lastmod>2026-12-26</lastmod>
-    <priority>0.7</priority>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
   </url>
   <url>
     <loc>https://www.hunchmemory.com/docs/designs-and-documents</loc>
-    <lastmod>2026-12-26</lastmod>
-    <priority>0.7</priority>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
   </url>
   <url>
     <loc>https://www.hunchmemory.com/docs/devops</loc>
-    <lastmod>2026-12-26</lastmod>
-    <priority>0.7</priority>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
   </url>
   <url>
     <loc>https://www.hunchmemory.com/docs/dna-and-footprint</loc>
-    <lastmod>2026-12-26</lastmod>
-    <priority>0.7</priority>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
   </url>
   <url>
     <loc>https://www.hunchmemory.com/docs/health-and-care</loc>
-    <lastmod>2026-12-26</lastmod>
-    <priority>0.7</priority>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
   </url>
   <url>
     <loc>https://www.hunchmemory.com/docs/how-it-fits</loc>
-    <lastmod>2026-12-26</lastmod>
-    <priority>0.7</priority>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
   </url>
   <url>
     <loc>https://www.hunchmemory.com/docs/hunch-guard</loc>
-    <lastmod>2026-12-26</lastmod>
-    <priority>0.7</priority>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
   </url>
   <url>
     <loc>https://www.hunchmemory.com/docs/memory</loc>
-    <lastmod>2026-12-26</lastmod>
-    <priority>0.7</priority>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
   </url>
   <url>
     <loc>https://www.hunchmemory.com/docs/person-actions</loc>
-    <lastmod>2026-12-26</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://www.hunchmemory.com/docs/policies</loc>
-    <lastmod>2026-12-26</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://www.hunchmemory.com/docs/privacy</loc>
-    <lastmod>2026-12-27</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://www.hunchmemory.com/docs/private-work</loc>
-    <lastmod>2026-12-26</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://www.hunchmemory.com/docs/quiet-git</loc>
-    <lastmod>2026-12-26</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://www.hunchmemory.com/docs/reference</loc>
-    <lastmod>2026-12-26</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://www.hunchmemory.com/docs/rule-lifecycle</loc>
-    <lastmod>2026-12-26</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://www.hunchmemory.com/docs/settings</loc>
-    <lastmod>2026-12-26</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://www.hunchmemory.com/docs/sign-off</loc>
-    <lastmod>2026-12-26</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://www.hunchmemory.com/docs/smart-testing</loc>
-    <lastmod>2026-12-26</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://www.hunchmemory.com/docs/start</loc>
-    <lastmod>2026-12-26</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://www.hunchmemory.com/docs/state-server</loc>
-    <lastmod>2026-12-26</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://www.hunchmemory.com/docs/tasks</loc>
-    <lastmod>2026-12-26</lastmod>
-    <priority>0.7</priority>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
   </url>
   <url>
     <loc>https://www.hunchmemory.com/docs/plugin</loc>
-    <lastmod>2026-12-26</lastmod>
-    <priority>0.7</priority>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://www.hunchmemory.com/docs/policies</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://www.hunchmemory.com/docs/privacy</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://www.hunchmemory.com/docs/private-work</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://www.hunchmemory.com/docs/quiet-git</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://www.hunchmemory.com/docs/reference</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://www.hunchmemory.com/docs/rule-lifecycle</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://www.hunchmemory.com/docs/settings</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://www.hunchmemory.com/docs/sign-off</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://www.hunchmemory.com/docs/smart-testing</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://www.hunchmemory.com/docs/start</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://www.hunchmemory.com/docs/state-server</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://www.hunchmemory.com/docs/tasks</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
   </url>
   <url>
     <loc>https://www.hunchmemory.com/docs/team</loc>
-    <lastmod>2026-12-26</lastmod>
-    <priority>0.7</priority>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
   </url>
   <url>
     <loc>https://www.hunchmemory.com/docs/thinking</loc>
-    <lastmod>2026-12-26</lastmod>
-    <priority>0.7</priority>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
   </url>
   <url>
     <loc>https://www.hunchmemory.com/docs/veto</loc>
-    <lastmod>2026-12-26</lastmod>
-    <priority>0.7</priority>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
   </url>
   <url>
     <loc>https://www.hunchmemory.com/es</loc>
-    <lastmod>2026-09-14</lastmod>
+    <lastmod>2026-12-27</lastmod>
     <priority>0.8</priority>
   </url>
   <url>
     <loc>https://www.hunchmemory.com/es/blog</loc>
-    <lastmod>2026-09-14</lastmod>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/es/blog/post?slug=agent-audits-its-own-memory</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/es/blog/agent-audits-its-own-memory</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/es/blog/post?slug=agents-md-is-lying-to-your-agent</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/es/blog/agents-md-is-lying-to-your-agent</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/es/blog/post?slug=ai-code-review-is-not-enough</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/es/blog/ai-code-review-is-not-enough</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/es/blog/post?slug=ai-ignores-your-architecture</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/es/blog/ai-ignores-your-architecture</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/es/blog/post?slug=architectural-conformance-explained</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/es/blog/architectural-conformance-explained</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/es/blog/post?slug=change-gate-private-workflows</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/es/blog/change-gate-private-workflows</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/es/blog/post?slug=configuration-joins-the-graph</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/es/blog/configuration-joins-the-graph</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/es/blog/post?slug=conformance-in-ci-in-5-minutes</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/es/blog/conformance-in-ci-in-5-minutes</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/es/blog/post?slug=exports-that-notice-when-they-rot</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/es/blog/exports-that-notice-when-they-rot</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/es/blog/post?slug=just-put-it-in-the-prompt</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/es/blog/just-put-it-in-the-prompt</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/es/blog/post?slug=knowledge-vs-state</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/es/blog/knowledge-vs-state</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/es/blog/post?slug=memory-that-travels-with-your-code</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/es/blog/memory-that-travels-with-your-code</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/es/blog/post?slug=memory-you-never-babysit</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/es/blog/memory-you-never-babysit</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/es/blog/post?slug=never-twice</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/es/blog/never-twice</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/es/blog/post?slug=one-memory-for-the-whole-team</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/es/blog/one-memory-for-the-whole-team</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/es/blog/post?slug=only-blocks-if-you-signed</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/es/blog/only-blocks-if-you-signed</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/es/blog/post?slug=prevent-and-catch</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/es/blog/prevent-and-catch</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/es/blog/post?slug=python-joins-the-graph</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/es/blog/python-joins-the-graph</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/es/blog/post?slug=skills-are-never-read</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/es/blog/skills-are-never-read</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/es/blog/post?slug=testing-hunch-memory-safety</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/es/blog/testing-hunch-memory-safety</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/es/blog/post?slug=the-receipt</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/es/blog/the-receipt</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/es/blog/post?slug=the-road-to-2-2</loc>
-    <lastmod>2026-12-26</lastmod>
+    <loc>https://www.hunchmemory.com/es/blog/the-road-to-2-2</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/es/blog/post?slug=the-state-layer</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/es/blog/the-state-layer</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/es/blog/post?slug=the-violation-your-linter-cant-see</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/es/blog/the-violation-your-linter-cant-see</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
     <loc>https://www.hunchmemory.com/es/changelog</loc>
-    <lastmod>2026-09-14</lastmod>
+    <lastmod>2026-12-29</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
     <loc>https://www.hunchmemory.com/he</loc>
-    <lastmod>2026-09-14</lastmod>
-    <priority>0.8</priority>
-  </url>
-  <url>
-    <loc>https://www.hunchmemory.com/he/docs</loc>
     <lastmod>2026-12-27</lastmod>
     <priority>0.8</priority>
-  </url>
-  <url>
-    <loc>https://www.hunchmemory.com/he/docs/ask-hunch</loc>
-    <lastmod>2026-12-27</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://www.hunchmemory.com/he/docs/assistant-help</loc>
-    <lastmod>2026-12-27</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://www.hunchmemory.com/he/docs/designs-and-documents</loc>
-    <lastmod>2026-12-27</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://www.hunchmemory.com/he/docs/devops</loc>
-    <lastmod>2026-12-27</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://www.hunchmemory.com/he/docs/dna-and-footprint</loc>
-    <lastmod>2026-12-27</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://www.hunchmemory.com/he/docs/health-and-care</loc>
-    <lastmod>2026-12-27</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://www.hunchmemory.com/he/docs/how-it-fits</loc>
-    <lastmod>2026-12-27</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://www.hunchmemory.com/he/docs/hunch-guard</loc>
-    <lastmod>2026-12-27</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://www.hunchmemory.com/he/docs/memory</loc>
-    <lastmod>2026-12-27</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://www.hunchmemory.com/he/docs/person-actions</loc>
-    <lastmod>2026-12-27</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://www.hunchmemory.com/he/docs/policies</loc>
-    <lastmod>2026-12-27</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://www.hunchmemory.com/he/docs/privacy</loc>
-    <lastmod>2026-12-27</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://www.hunchmemory.com/he/docs/private-work</loc>
-    <lastmod>2026-12-27</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://www.hunchmemory.com/he/docs/quiet-git</loc>
-    <lastmod>2026-12-27</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://www.hunchmemory.com/he/docs/rule-lifecycle</loc>
-    <lastmod>2026-12-27</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://www.hunchmemory.com/he/docs/settings</loc>
-    <lastmod>2026-12-27</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://www.hunchmemory.com/he/docs/sign-off</loc>
-    <lastmod>2026-12-27</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://www.hunchmemory.com/he/docs/smart-testing</loc>
-    <lastmod>2026-12-27</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://www.hunchmemory.com/he/docs/start</loc>
-    <lastmod>2026-12-27</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://www.hunchmemory.com/he/docs/state-server</loc>
-    <lastmod>2026-12-27</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://www.hunchmemory.com/he/docs/tasks</loc>
-    <lastmod>2026-12-27</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://www.hunchmemory.com/he/docs/plugin</loc>
-    <lastmod>2026-12-27</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://www.hunchmemory.com/he/docs/team</loc>
-    <lastmod>2026-12-27</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://www.hunchmemory.com/he/docs/thinking</loc>
-    <lastmod>2026-12-27</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://www.hunchmemory.com/he/docs/veto</loc>
-    <lastmod>2026-12-27</lastmod>
-    <priority>0.7</priority>
   </url>
   <url>
     <loc>https://www.hunchmemory.com/he/blog</loc>
-    <lastmod>2026-09-14</lastmod>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/he/blog/post?slug=agent-audits-its-own-memory</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/he/blog/agent-audits-its-own-memory</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/he/blog/post?slug=agents-md-is-lying-to-your-agent</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/he/blog/agents-md-is-lying-to-your-agent</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/he/blog/post?slug=ai-code-review-is-not-enough</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/he/blog/ai-code-review-is-not-enough</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/he/blog/post?slug=ai-ignores-your-architecture</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/he/blog/ai-ignores-your-architecture</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/he/blog/post?slug=architectural-conformance-explained</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/he/blog/architectural-conformance-explained</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/he/blog/post?slug=change-gate-private-workflows</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/he/blog/change-gate-private-workflows</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/he/blog/post?slug=configuration-joins-the-graph</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/he/blog/configuration-joins-the-graph</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/he/blog/post?slug=conformance-in-ci-in-5-minutes</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/he/blog/conformance-in-ci-in-5-minutes</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/he/blog/post?slug=exports-that-notice-when-they-rot</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/he/blog/exports-that-notice-when-they-rot</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/he/blog/post?slug=just-put-it-in-the-prompt</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/he/blog/just-put-it-in-the-prompt</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/he/blog/post?slug=knowledge-vs-state</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/he/blog/knowledge-vs-state</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/he/blog/post?slug=memory-that-travels-with-your-code</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/he/blog/memory-that-travels-with-your-code</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/he/blog/post?slug=memory-you-never-babysit</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/he/blog/memory-you-never-babysit</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/he/blog/post?slug=never-twice</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/he/blog/never-twice</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/he/blog/post?slug=one-memory-for-the-whole-team</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/he/blog/one-memory-for-the-whole-team</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/he/blog/post?slug=only-blocks-if-you-signed</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/he/blog/only-blocks-if-you-signed</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/he/blog/post?slug=prevent-and-catch</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/he/blog/prevent-and-catch</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/he/blog/post?slug=python-joins-the-graph</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/he/blog/python-joins-the-graph</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/he/blog/post?slug=skills-are-never-read</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/he/blog/skills-are-never-read</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/he/blog/post?slug=testing-hunch-memory-safety</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/he/blog/testing-hunch-memory-safety</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/he/blog/post?slug=the-receipt</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/he/blog/the-receipt</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/he/blog/post?slug=the-road-to-2-2</loc>
-    <lastmod>2026-12-26</lastmod>
+    <loc>https://www.hunchmemory.com/he/blog/the-road-to-2-2</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/he/blog/post?slug=the-state-layer</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/he/blog/the-state-layer</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/he/blog/post?slug=the-violation-your-linter-cant-see</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/he/blog/the-violation-your-linter-cant-see</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
     <loc>https://www.hunchmemory.com/he/changelog</loc>
-    <lastmod>2026-09-14</lastmod>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://www.hunchmemory.com/he/docs</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://www.hunchmemory.com/he/docs/ask-hunch</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://www.hunchmemory.com/he/docs/assistant-help</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://www.hunchmemory.com/he/docs/designs-and-documents</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://www.hunchmemory.com/he/docs/devops</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://www.hunchmemory.com/he/docs/dna-and-footprint</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://www.hunchmemory.com/he/docs/health-and-care</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://www.hunchmemory.com/he/docs/how-it-fits</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://www.hunchmemory.com/he/docs/hunch-guard</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://www.hunchmemory.com/he/docs/memory</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://www.hunchmemory.com/he/docs/person-actions</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://www.hunchmemory.com/he/docs/plugin</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://www.hunchmemory.com/he/docs/policies</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://www.hunchmemory.com/he/docs/privacy</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://www.hunchmemory.com/he/docs/private-work</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://www.hunchmemory.com/he/docs/quiet-git</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://www.hunchmemory.com/he/docs/rule-lifecycle</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://www.hunchmemory.com/he/docs/settings</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://www.hunchmemory.com/he/docs/sign-off</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://www.hunchmemory.com/he/docs/smart-testing</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://www.hunchmemory.com/he/docs/start</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://www.hunchmemory.com/he/docs/state-server</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://www.hunchmemory.com/he/docs/tasks</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://www.hunchmemory.com/he/docs/team</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://www.hunchmemory.com/he/docs/thinking</loc>
+    <lastmod>2026-12-29</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://www.hunchmemory.com/he/docs/veto</loc>
+    <lastmod>2026-12-29</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
     <loc>https://www.hunchmemory.com/ru</loc>
-    <lastmod>2026-09-14</lastmod>
+    <lastmod>2026-12-27</lastmod>
     <priority>0.8</priority>
   </url>
   <url>
     <loc>https://www.hunchmemory.com/ru/blog</loc>
-    <lastmod>2026-09-14</lastmod>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ru/blog/post?slug=agent-audits-its-own-memory</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ru/blog/agent-audits-its-own-memory</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ru/blog/post?slug=agents-md-is-lying-to-your-agent</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ru/blog/agents-md-is-lying-to-your-agent</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ru/blog/post?slug=ai-code-review-is-not-enough</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ru/blog/ai-code-review-is-not-enough</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ru/blog/post?slug=ai-ignores-your-architecture</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ru/blog/ai-ignores-your-architecture</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ru/blog/post?slug=architectural-conformance-explained</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ru/blog/architectural-conformance-explained</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ru/blog/post?slug=change-gate-private-workflows</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ru/blog/change-gate-private-workflows</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ru/blog/post?slug=configuration-joins-the-graph</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ru/blog/configuration-joins-the-graph</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ru/blog/post?slug=conformance-in-ci-in-5-minutes</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ru/blog/conformance-in-ci-in-5-minutes</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ru/blog/post?slug=exports-that-notice-when-they-rot</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ru/blog/exports-that-notice-when-they-rot</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ru/blog/post?slug=just-put-it-in-the-prompt</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ru/blog/just-put-it-in-the-prompt</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ru/blog/post?slug=knowledge-vs-state</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ru/blog/knowledge-vs-state</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ru/blog/post?slug=memory-that-travels-with-your-code</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ru/blog/memory-that-travels-with-your-code</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ru/blog/post?slug=memory-you-never-babysit</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ru/blog/memory-you-never-babysit</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ru/blog/post?slug=never-twice</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ru/blog/never-twice</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ru/blog/post?slug=one-memory-for-the-whole-team</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ru/blog/one-memory-for-the-whole-team</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ru/blog/post?slug=only-blocks-if-you-signed</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ru/blog/only-blocks-if-you-signed</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ru/blog/post?slug=prevent-and-catch</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ru/blog/prevent-and-catch</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ru/blog/post?slug=python-joins-the-graph</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ru/blog/python-joins-the-graph</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ru/blog/post?slug=skills-are-never-read</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ru/blog/skills-are-never-read</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ru/blog/post?slug=testing-hunch-memory-safety</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ru/blog/testing-hunch-memory-safety</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ru/blog/post?slug=the-receipt</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ru/blog/the-receipt</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ru/blog/post?slug=the-road-to-2-2</loc>
-    <lastmod>2026-12-26</lastmod>
+    <loc>https://www.hunchmemory.com/ru/blog/the-road-to-2-2</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ru/blog/post?slug=the-state-layer</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ru/blog/the-state-layer</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://www.hunchmemory.com/ru/blog/post?slug=the-violation-your-linter-cant-see</loc>
-    <lastmod>2026-09-09</lastmod>
+    <loc>https://www.hunchmemory.com/ru/blog/the-violation-your-linter-cant-see</loc>
+    <lastmod>2026-12-30</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
     <loc>https://www.hunchmemory.com/ru/changelog</loc>
-    <lastmod>2026-09-14</lastmod>
+    <lastmod>2026-12-29</lastmod>
     <priority>0.6</priority>
   </url>
 </urlset>

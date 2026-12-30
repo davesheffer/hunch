@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Prevent and catch: why you need both layers — The Hunch Blog</title>
+<meta name="description" content="Injection prevents the violations the model is willing to heed. The deterministic gate catches the ones it isn't. Our benchmark shows why neither alone is enough." />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=IBM+Plex+Sans+Hebrew:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
+<link rel="stylesheet" href="/brand.css" />
+<link rel="canonical" href="https://www.hunchmemory.com/blog/prevent-and-catch" />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="Hunch" />
+<meta property="og:title" content="Prevent and catch: why you need both layers" />
+<meta property="og:description" content="Injection prevents the violations the model is willing to heed. The deterministic gate catches the ones it isn't. Our benchmark shows why neither alone is enough." />
+<meta property="og:url" content="https://www.hunchmemory.com/blog/prevent-and-catch" />
+<meta property="og:image" content="https://www.hunchmemory.com/assets/blog/prevent-and-catch.jpg" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="article:published_time" content="2026-06-03" />
+<meta name="twitter:card" content="summary_large_image" />
+<link rel="stylesheet" href="/blog/post.css" />
+<link rel="stylesheet" href="/navigation.css" />
+<script defer src="/navigation.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/night.css" />
+</head>
+<body>
+  <nav class="nav" aria-label="Main">
+    <div class="wrap nav-in">
+      <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+      <div class="nav-links">
+        <a href="/#how" class="hide-s">How it works</a>
+        <a href="/#signoff" class="hide-s">Sign-off</a>
+        <a href="/docs" class="hide-xs">Docs</a>
+        <a href="/blog" class="hide-xs" aria-current="page">Blog</a>
+        <a href="/changelog" class="hide-s">Changelog</a>
+        <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+        <label class="lang-picker">
+          <span class="sr-only">Language</span>
+          <select class="lang-select" id="language-switch" aria-label="Language">
+            <option value="/blog/prevent-and-catch" selected>EN</option>
+            <option value="/he/blog/prevent-and-catch">HE</option>
+            <option value="/ru/blog/prevent-and-catch">RU</option>
+            <option value="/ar/blog/prevent-and-catch">AR</option>
+            <option value="/es/blog/prevent-and-catch">ES</option>
+          </select>
+        </label>
+        <a class="btn" href="/#start">Get started</a>
+      </div>
+    </div>
+  </nav>
+
+  <main id="main">
+    <article class="article">
+      <a class="back" href="/blog">← The Hunch Blog</a>
+      <header class="head">
+        <div class="row"><span class="tag">Strategy</span><span class="meta"><time datetime="2026-06-03">Jun 3, 2026</time> · 5 min</span></div>
+        <h1 class="title">Prevent and catch: why you need both layers</h1>
+        <p class="dek">Injection prevents the violations the model is willing to heed. The deterministic gate catches the ones it isn't. Our benchmark shows why neither alone is enough.</p>
+      </header>
+      <div class="prose">
+<p class="lead">There are two honest layers to keeping AI inside your architecture, and the benchmark draws a clean line between them. Most tools pick one. The data says you need both.</p>
+<h2>Layer 1 — Prevent (probabilistic)</h2>
+<p>Surface the invariant to the agent at reasoning time. When it heeds the rule, the violation never happens — the cheapest possible outcome. Our benchmark: injection cut violations 58% → 16% overall, and to 0% for the model that heeds well. This is the grounding layer, and it's worth having.</p>
+<p>But it's probabilistic. It depends on the model choosing to comply — and we measured that even Opus, told the rule explicitly, complied only 40% of the time on layering. You cannot build a control on "the model usually listens."</p>
+<h2>Layer 2 — Catch (deterministic)</h2>
+<p>When the model doesn't heed it, something with no model in it has to stop the change anyway. <code>hunch check --strict</code> runs the conformance check at commit time and in the CI PR gate, and blocks deterministically — the same answer every time, regardless of which assistant wrote the diff or how confident it was. This is the guarantee.</p>
+<h2>Why the split matters</h2>
+<table>
+<thead><tr><th></th><th>Prevent (inject)</th><th>Catch (gate)</th></tr></thead>
+<tbody>
+<tr><td>Mechanism</td><td>context in the prompt</td><td>graph reachability</td></tr>
+<tr><td>Reliability</td><td>model-dependent</td><td>deterministic</td></tr>
+<tr><td>Cost when it works</td><td>zero — no violation</td><td>a blocked PR</td></tr>
+<tr><td>Holds at the frontier?</td><td>no (Opus 60% miss)</td><td>yes</td></tr>
+</tbody></table>
+<p>Advisory-memory tools ship Layer 1 and call it governance. SAST tools ship a version of Layer 2 but can't express the architectural rule. Hunch is the combination: prevent what the model will heed, catch what it won't — on the semantic class neither incumbent can touch.</p>
+</div>
+    </article>
+    <div class="cta"><div class="cta-box">
+      <div><h4>Give every agent a shared record.</h4><p>Decisions, completed work, and commitments, with sources. <code>npm i -g @davesheffer/hunch</code></p></div>
+      <a class="btn" href="/#start">Get started</a>
+    </div></div>
+    <nav class="nextprev">
+      <a class="np prev" href="/blog/ai-code-review-is-not-enough"><div class="lbl">← Older</div><div class="t">AI code review is necessary. It's not the gate.</div></a>
+      <a class="np next" href="/blog/the-receipt"><div class="lbl">Newer →</div><div class="t">The receipt: enforcement that explains itself</div></a>
+    </nav>
+</main>
+
+  <footer>
+    <div class="wrap">
+      <span>© Hunch — shared records for AI agents.</span>
+      <span><a href="/blog">← All posts</a> · <a href="https://github.com/davesheffer/hunch" target="_blank" rel="noopener">GitHub</a> · <a href="/docs/privacy">Privacy</a></span>
+    </div>
+  </footer>
+
+  <script>
+    document.getElementById("language-switch")?.addEventListener("change", event => { location.href = event.currentTarget.value; });
+  </script>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>

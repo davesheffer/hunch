@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Memory that travels with your code — The Hunch Blog</title>
+<meta name="description" content="Copilot Memory is server-side and expires in 28 days. Cursor removed Memories. Windsurf's are local to one machine." />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=IBM+Plex+Sans+Hebrew:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
+<link rel="stylesheet" href="/brand.css" />
+<link rel="canonical" href="https://www.hunchmemory.com/blog/memory-that-travels-with-your-code" />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="Hunch" />
+<meta property="og:title" content="Memory that travels with your code" />
+<meta property="og:description" content="Copilot Memory is server-side and expires in 28 days. Cursor removed Memories. Windsurf's are local to one machine." />
+<meta property="og:url" content="https://www.hunchmemory.com/blog/memory-that-travels-with-your-code" />
+<meta property="og:image" content="https://www.hunchmemory.com/assets/blog/memory-that-travels-with-your-code.jpg" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="article:published_time" content="2026-06-13" />
+<meta name="twitter:card" content="summary_large_image" />
+<link rel="stylesheet" href="/blog/post.css" />
+<link rel="stylesheet" href="/navigation.css" />
+<script defer src="/navigation.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/night.css" />
+</head>
+<body>
+  <nav class="nav" aria-label="Main">
+    <div class="wrap nav-in">
+      <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+      <div class="nav-links">
+        <a href="/#how" class="hide-s">How it works</a>
+        <a href="/#signoff" class="hide-s">Sign-off</a>
+        <a href="/docs" class="hide-xs">Docs</a>
+        <a href="/blog" class="hide-xs" aria-current="page">Blog</a>
+        <a href="/changelog" class="hide-s">Changelog</a>
+        <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+        <label class="lang-picker">
+          <span class="sr-only">Language</span>
+          <select class="lang-select" id="language-switch" aria-label="Language">
+            <option value="/blog/memory-that-travels-with-your-code" selected>EN</option>
+            <option value="/he/blog/memory-that-travels-with-your-code">HE</option>
+            <option value="/ru/blog/memory-that-travels-with-your-code">RU</option>
+            <option value="/ar/blog/memory-that-travels-with-your-code">AR</option>
+            <option value="/es/blog/memory-that-travels-with-your-code">ES</option>
+          </select>
+        </label>
+        <a class="btn" href="/#start">Get started</a>
+      </div>
+    </div>
+  </nav>
+
+  <main id="main">
+    <article class="article">
+      <a class="back" href="/blog">← The Hunch Blog</a>
+      <header class="head">
+        <div class="row"><span class="tag">Architecture</span><span class="meta"><time datetime="2026-06-13">Jun 13, 2026</time> · 5 min</span></div>
+        <h1 class="title">Memory that travels with your code</h1>
+        <p class="dek">Copilot Memory is server-side and expires in 28 days. Cursor removed Memories. Windsurf's are local to one machine. The alternative: invariants and decisions as committed JSON, portable across every assistant.</p>
+      </header>
+      <div class="prose">
+<p class="lead">Every coding assistant is racing to add "memory." Look closely and they share a shape: it lives on a vendor's server (or one developer's disk), it's tied to that one tool, it stores <em>facts</em> not reasoning, and it can quietly expire. That shape has a ceiling.</p>
+<h2>The state of assistant memory</h2>
+<ul>
+<li><strong>GitHub Copilot Memory</strong> — server-side, auto-extracted, and it <em>expires after 28 days.</em> Advisory.</li>
+<li><strong>Cursor</strong> — shipped Memories, then removed them; rules are advisory, in one tool.</li>
+<li><strong>Windsurf</strong> — Cascade memories live on one machine, per-workspace, not in your repo, not shared with the team.</li>
+</ul>
+<p>None of them is portable, none is the source of truth, and none captures <em>why</em>. They're personalization, not governance.</p>
+<h2>The other shape: git-native</h2>
+<p>Hunch keeps its graph — decisions, bugs, invariants — as plain JSON committed to your repo. That one choice changes everything downstream:</p>
+<ul>
+<li><strong>It travels with the code.</strong> Clone the repo, you have the memory. Check out last year's commit, you have last year's memory. No server, no account, no expiry.</li>
+<li><strong>It's reviewable.</strong> A new invariant shows up as a diff in a PR. You approve memory the way you approve code.</li>
+<li><strong>It's portable across assistants.</strong> The same graph grounds Claude Code, Cursor, Copilot and Windsurf — and the deterministic gate runs in CI no matter which one wrote the diff.</li>
+<li><strong>It's leak-safe.</strong> Sensitive rules can live in a private overlay that enforces locally but never renders into a public PR comment.</li>
+</ul>
+<h2>Why the incumbents won't copy it</h2>
+<p>A server-side, single-vendor memory is a <em>lock-in feature</em> — its value to the vendor is that it keeps you in their tool. Git-native portable memory does the opposite: it frees you to use any assistant. That's precisely why the assistant vendors won't build it, and why it's the durable place to stand. Your codebase's hard-won decisions shouldn't live in someone else's database with a 28-day clock.</p>
+</div>
+    </article>
+    <div class="cta"><div class="cta-box">
+      <div><h4>Give every agent a shared record.</h4><p>Decisions, completed work, and commitments, with sources. <code>npm i -g @davesheffer/hunch</code></p></div>
+      <a class="btn" href="/#start">Get started</a>
+    </div></div>
+    <nav class="nextprev">
+      <a class="np prev" href="/blog/never-twice"><div class="lbl">← Older</div><div class="t">Never twice: a correction that becomes an enforced rule</div></a>
+      <a class="np next" href="/blog/architectural-conformance-explained"><div class="lbl">Newer →</div><div class="t">Architectural conformance, explained</div></a>
+    </nav>
+</main>
+
+  <footer>
+    <div class="wrap">
+      <span>© Hunch — shared records for AI agents.</span>
+      <span><a href="/blog">← All posts</a> · <a href="https://github.com/davesheffer/hunch" target="_blank" rel="noopener">GitHub</a> · <a href="/docs/privacy">Privacy</a></span>
+    </div>
+  </footer>
+
+  <script>
+    document.getElementById("language-switch")?.addEventListener("change", event => { location.href = event.currentTarget.value; });
+  </script>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>
