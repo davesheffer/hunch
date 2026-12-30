@@ -12,7 +12,7 @@ import { gitDirs } from "./headfile.js";
 const SETTLED_MS = 100;
 const MAX_ANSWERS = 1_000;
 /** These point Git at another repository, index or history than the files looked at here. */
-const REDIRECTS = ["GIT_DIR", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_SHALLOW_FILE", "GIT_GRAFT_FILE", "GIT_REPLACE_REF_BASE"];
+const REDIRECTS = ["GIT_DIR", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_SHALLOW_FILE", "GIT_GRAFT_FILE", "GIT_REPLACE_REF_BASE", "GIT_NO_REPLACE_OBJECTS"];
 
 type Answers = Map<string, unknown>;
 let kept: { root: string; mark: string; answers: Answers } | null = null;
@@ -40,7 +40,7 @@ function markOf(root: string): string {
     // Without a log of HEAD, or with refs kept another way, the files don't say enough.
     if (!look(join(dirs.own, "logs", "HEAD")) || statSync(join(dirs.common, "reftable"), { throwIfNoEntry: false })) return "";
     for (const f of ["index", "config.worktree"]) look(join(dirs.own, f));
-    for (const f of ["packed-refs", "FETCH_HEAD", "config", "shallow", "info/grafts", "objects/pack"]) look(join(dirs.common, f));
+    for (const f of ["packed-refs", "FETCH_HEAD", "config", "shallow", "info/grafts", "objects/pack", "objects/info/alternates"]) look(join(dirs.common, f));
     if (dirs.own !== dirs.common) look(join(dirs.own, "FETCH_HEAD"));
     // Git writes a ref beside its place and renames it, which changes the time of the folder.
     const refs = (dir: string): void => {
