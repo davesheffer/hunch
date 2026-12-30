@@ -75,6 +75,9 @@ export interface RepoScan {
 
 export interface ScanRepoOptions {
   churn?: boolean;
+  /** false: do not read git's history. Every symbol then has an empty `last_changed` and no churn. For
+   * readers of the graph's shape only: rules and policies never look at either. */
+  history?: false;
   source?: RepoScanSource;
   /** false: parse every file now, whatever an earlier scan on this machine kept. */
   parseCache?: boolean;
@@ -259,7 +262,7 @@ function scanWith(answers: ParseAnswers, store: HunchStore, root: string, opts: 
   // latest durable value for every still-indexed file; genuinely new files use
   // the conservative zero default until the next full scan.
   const preservedChurn = new Map<string, number>();
-  if (opts.churn === false) {
+  if (opts.churn === false && opts.history !== false) {
     eachStored(store, "symbols", (symbol) => {
       preservedChurn.set(symbol.file, Math.max(preservedChurn.get(symbol.file) ?? 0, symbol.metrics.churn_90d));
     }, () => preservedChurn.clear());
@@ -305,7 +308,7 @@ function scanWith(answers: ParseAnswers, store: HunchStore, root: string, opts: 
     if (chart === null) continue;
     pushInto(chartYamlFiles, chart, path);
   }
-  const gitMeta = useGit ? fileGitMetrics(root, rels, opts.churn === false ? 0 : 90) : null;
+  const gitMeta = useGit && opts.history !== false ? fileGitMetrics(root, rels, opts.churn === false ? 0 : 90) : null;
   let skipped = 0;
   // Kustomize namespace transformers must be known before any manifest is
   // extracted, so kustomization files are read up front (their reads are
@@ -439,7 +442,7 @@ function scanWith(answers: ParseAnswers, store: HunchStore, root: string, opts: 
     }
 
     const m = gitMeta?.get(rel);
-    const churn = opts.churn === false ? (preservedChurn.get(rel) ?? 0) : (m?.churn ?? 0);
+    const churn = opts.churn === false || opts.history === false ? (preservedChurn.get(rel) ?? 0) : (m?.churn ?? 0);
     const last = m?.lastCommit ?? "";
 
     const idsInFile: string[] = [];

@@ -198,7 +198,7 @@ ${testCaptureSummary(cap.results, cap.fixed.length, run.status)}`);
           : opts.working ? { kind: "working" as const }
             : { kind: "staged" as const };
       const graphScan = hasConformance || hasActiveStaticPolicies
-        ? scanRepo(store, root, { churn: false, source: semanticSource })
+        ? scanRepo(store, root, { history: false, source: semanticSource })
         : null;
       const staticSnapshot = graphScan
         ? sourceGraphSnapshot(root, graphScan.source, graphScan.symbols, graphScan.edges, graphScan.components)

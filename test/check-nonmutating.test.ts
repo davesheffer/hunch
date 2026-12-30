@@ -183,6 +183,39 @@ test("pure scan changes conformance and static-policy verdicts without persistin
   }
 });
 
+test("a scan without history gives the same receipts, and a staged check never walks the log (#776)", () => {
+  const f = fixture();
+  const trace = join(f.root, ".git", "trace.jsonl");
+  const previousTrace = process.env.GIT_TRACE2_EVENT;
+  try {
+    git(f.root, "add", "-A");
+    git(f.root, "commit", "-qm", "fixture: layered baseline and memory");
+    for (const [source, result] of [[LAYERED, "satisfied"], [BYPASS, "violated"]] as const) {
+      writeFileSync(join(f.root, "src/api/orders.ts"), source);
+      git(f.root, "add", "src/api/orders.ts");
+      const full = scanRepo(f.store, f.root, { churn: false, source: { kind: "staged" } });
+      const quick = scanRepo(f.store, f.root, { history: false, source: { kind: "staged" } });
+      assert.ok(full.symbols.some((s) => s.last_changed), "the full scan does read history");
+      assert.ok(quick.symbols.every((s) => s.last_changed === ""));
+      assert.deepEqual(quick.edges, full.edges);
+      assert.deepEqual(semanticReceipt(f, quick), semanticReceipt(f, full));
+      assert.equal(semanticReceipt(f, quick).result, result);
+      assert.deepEqual(checkConformance(f.store, { graph: quick }), checkConformance(f.store, { graph: full }));
+    }
+
+    process.env.GIT_TRACE2_EVENT = trace;
+    assertArchitectureBlock(runCheck(f.root, "--staged", "--strict", "--public-only"));
+    const starts = readFileSync(trace, "utf8").split("\n").filter(Boolean)
+      .map((line) => JSON.parse(line) as { event?: string; argv?: string[] }).filter((e) => e.event === "start");
+    assert.ok(starts.length > 0);
+    assert.deepEqual(starts.filter((e) => e.argv?.includes("log") && e.argv.includes("--name-only") && !e.argv.some((a) => /^-(1|n)/.test(a))), []);
+  } finally {
+    if (previousTrace === undefined) delete process.env.GIT_TRACE2_EVENT;
+    else process.env.GIT_TRACE2_EVENT = previousTrace;
+    f.cleanup();
+  }
+});
+
 test("CLI and MCP conformance use the complete live working graph without publishing it", async () => {
   const f = fixture();
   let client: Client | undefined;

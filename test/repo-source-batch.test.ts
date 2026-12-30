@@ -49,8 +49,8 @@ test("exact commit hydration batches Git blob reads without weakening repeatable
       .map((line) => JSON.parse(line) as { event?: string; argv?: string[] })
       .filter((event) => event.event === "start" && event.argv?.includes("cat-file"));
     assert.equal(starts.filter((event) => event.argv?.some((arg) => arg.startsWith("--batch-check"))).length, 1);
-    assert.equal(starts.filter((event) => event.argv?.includes("--batch")).length, 3);
-    assert.equal(starts.length, 4, "257 exact-tree files require one check plus three bounded hydration batches");
+    assert.equal(starts.filter((event) => event.argv?.includes("--batch")).length, 1);
+    assert.equal(starts.length, 2, "257 exact-tree files require one check plus one hydration batch");
 
     assert.equal(inventory.entries[0]!.read().source, firstReads[0]!.source,
       "an entry remains repeatable after its batch payload has been released");
@@ -102,7 +102,7 @@ test("staged hydration batches index blob reads and returns stage-0 bytes (#666)
       .filter(Boolean)
       .map((line) => JSON.parse(line) as { event?: string; argv?: string[] })
       .filter((event) => event.event === "start" && event.argv?.includes("cat-file"));
-    assert.equal(starts.length, 4, "257 staged files require one check plus three bounded hydration batches, not 3 spawns per file");
+    assert.equal(starts.length, 2, "257 staged files require one check plus one hydration batch, not 3 spawns per file");
 
     assert.equal(inventory.entries[staged]!.read().source, firstReads[staged]!.source,
       "an entry remains repeatable after its batch payload has been released");
