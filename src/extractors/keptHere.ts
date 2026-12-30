@@ -10,8 +10,9 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { leavesOut, pathMatchesGlob } from "../core/glob.js";
 import type { KeptEntry } from "../store/keptRecords.js";
+import { commitRepairStatus } from "./git.js";
 import { branchTip, type Head } from "./headfile.js";
-import { git, outside, readRefs, sameCommit, undoneHere } from "./landing.js";
+import { DETACHED, git, outside, readRefs, sameCommit, undoneHere } from "./landing.js";
 import { currentSha } from "./rewrites.js";
 
 interface Said { commit?: string | null; related_files?: string[]; affected_files?: string[]; scope?: string[]; files?: string[]; provenance?: { evidence?: string[] } }
@@ -22,6 +23,24 @@ export const aboutAny = (about: readonly string[], files: readonly string[]): bo
   files.some((f) => about.some((g) => g === f || f.startsWith(`${g.replace(/\/$/, "")}/`) || pathMatchesGlob(f, g)) && !leavesOut(f, about));
 
 const parse = (text: string): Said => { try { return JSON.parse(text) as Said; } catch { return {}; } };
+
+/** Does a waiting record go into the next commit of this checkout, whatever that commit changes?
+ *  Null: that depends on the commit. Asked by the fold (sync.ts ridesAlong) and by the instruction
+ *  files, which have to tell what the commit carries. */
+export function goesNext(root: string, head: Head, path: string, text: string, made: KeptEntry | null | undefined): boolean | null {
+  const rec = parse(text);
+  if (path.startsWith("decisions/") && typeof rec.commit === "string") {
+    const evidence = Array.isArray(rec.provenance?.evidence) ? rec.provenance.evidence.filter((e): e is string => typeof e === "string") : [];
+    const branch = evidence.find((e) => e.startsWith("branch:"))?.slice(7) ?? (evidence.includes(`unmerged:${DETACHED}`) ? "" : made?.branch);
+    if (branch === undefined || (branch && branch === head.branch)) return true;
+    return commitRepairStatus(currentSha(root, rec.commit), "HEAD", root, { probeMissing: false }) !== "orphaned";
+  }
+  if (!made || made.branch === head.branch) return true;
+  const has = (ref: string): boolean => commitRepairStatus(ref, "HEAD", root, { probeMissing: false }) === "current";
+  if (!made.branch) return has(made.at);
+  const tip = branchTip(root, made.branch);
+  return !tip || (tip !== made.at && has(tip)) ? true : null;
+}
 
 export function keptHere(root: string, hunchDir: string, head: Head, entries: readonly KeptEntry[]): Map<string, KeptEntry> {
   if (!head.sha) return new Map(entries.filter((e) => e.branch === head.branch).map((e) => [e.path, e]));

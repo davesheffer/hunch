@@ -12,13 +12,15 @@
  * clone or push can carry them. Removing a record through Hunch removes the copy. Best effort
  * throughout: a copy that can't be written never fails the capture.
  */
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { withoutCaptureLog, writeFileAtomic } from "../core/io.js";
 import type { EntityKind } from "../core/types.js";
+import { foreignRepoEnv } from "../extractors/git.js";
 import { branchTip, headOf } from "../extractors/headfile.js";
-import { keptHere } from "../extractors/keptHere.js";
+import { goesNext, keptHere } from "../extractors/keptHere.js";
 import { commonDir } from "./personalHome.js";
 
 /** Kinds that hold what someone said or found, as against what Hunch derives by itself. */
@@ -157,6 +159,25 @@ export class KeptRecords {
   /** Records of one kind that this checkout tells although it has no file for them. */
   records(kind: EntityKind): KeptEntry[] {
     return isKept(kind) ? [...this.here().values()].filter((e) => e.path.startsWith(`${kind}/`)) : [];
+  }
+
+  private next: { here: ReadonlyMap<string, KeptEntry>; entries: KeptEntry[] } | null = null;
+  /** Of `records`, the ones the next commit on this branch brings the file of whatever it changes
+   *  (next-commit only), unless Git ignores them. */
+  goingNext(kind: EntityKind): KeptEntry[] {
+    const here = this.here();
+    if (this.next?.here !== here) {
+      const head = headOf(this.root);
+      let entries = head.branch ? [...here.values()].filter((e) => goesNext(this.root, head, e.path, e.text, e)) : [];
+      if (entries.length) {
+        const r = spawnSync("git", ["-C", this.hunch, "check-ignore", "-z", "--stdin"], { env: foreignRepoEnv(process.env), encoding: "utf8", windowsHide: true, timeout: 10_000, input: `${entries.map((e) => e.path).join("\0")}\0` });
+        if (r.status !== 0 && r.status !== 1) return []; // git can't say: count files only, and ask again
+        const ignored = new Set(r.stdout.split("\0"));
+        entries = entries.filter((e) => !ignored.has(e.path));
+      }
+      this.next = { here, entries };
+    }
+    return this.next.entries.filter((e) => e.path.startsWith(`${kind}/`));
   }
 
   /** "" while nothing is missing, so the store's revision marks stay what they were. */

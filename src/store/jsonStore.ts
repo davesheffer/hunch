@@ -413,7 +413,7 @@ export class JsonStore {
    *  rmSync, both of which bump the dir mtime — so an OUT-OF-BAND write by another
    *  process self-invalidates on the next read. In-process writes also invalidate
    *  explicitly (exact, independent of mtime granularity). */
-  private cache = new Map<EntityKind, { mtimeMs: number; kept: string; data: readonly unknown[] }>();
+  private cache = new Map<EntityKind, { mtimeMs: number; kept: string; data: readonly unknown[]; files: number }>();
   /** File names the last loadAll of a kind skipped as corrupt or invalid, and why. */
   private skippedNames = new Map<EntityKind, Map<string, string>>();
 
@@ -928,9 +928,20 @@ export class JsonStore {
     const kept = this.kept?.stamp(kind) ?? "";
     if (hit && hit.mtimeMs === mtimeMs && hit.kept === kept) return hit.data as EntityFor[K][];
     const data = this.readAllFromDisk(kind);
+    const files = data.length;
     if (kept) data.push(...this.fromKept(kind, this.kept!.records(kind)));
-    this.cache.set(kind, { mtimeMs, kept, data });
+    this.cache.set(kind, { mtimeMs, kept, data, files });
     return data;
+  }
+
+  /** loadAll without the copies that have no file in this checkout (store/keptRecords.ts). For
+   *  what is written into a committed file: another worktree's uncommitted record is told to
+   *  assistants here, but it isn't this branch's to publish (#783). `waiting`: with the copies the
+   *  next commit here carries in any case. Read-only, like loadAll. */
+  loadFiles<K extends EntityKind>(kind: K, waiting = false): EntityFor[K][] {
+    const all = this.loadAll(kind);
+    const files = all.slice(0, this.cache.get(kind)?.files);
+    return waiting && this.kept && files.length < all.length ? [...files, ...this.fromKept(kind, this.kept.goingNext(kind))] : files;
   }
 
   /** The files loadAll(kind) skipped as corrupt or invalid (stray copies and merge

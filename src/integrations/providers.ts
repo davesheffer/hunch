@@ -27,7 +27,7 @@ import type { Invocation } from "./scaffold.js";
 import type { HookProvider } from "../core/agenthook.js";
 import { isHunchHookCommand } from "./hookmatch.js";
 import { GIT_ASK_TIMEOUT_MS } from "./gitignore.js";
-import { claudeImportsAgents, docFile, renderHunchSection, stripManagedSection, upsertSection, updateClaudeMd, preserveNewerTemplate, planSection, planClaudeMd, withGroundingRenderMemo, writeGroundingFile, HUNCH_START, renderedRules, type GroundingCarry, type SectionWriteOptions } from "./claudemd.js";
+import { claudeImportsAgents, committedRecords, docFile, renderHunchSection, stripManagedSection, upsertSection, updateClaudeMd, preserveNewerTemplate, planSection, planClaudeMd, withGroundingRenderMemo, writeGroundingFile, HUNCH_START, renderedRules, type GroundingCarry, type SectionWriteOptions } from "./claudemd.js";
 import { execFileSync } from "node:child_process";
 import { normalizeEol } from "../core/eol.js";
 import { parseGroundingCounts, stripCountsMatch, ACCRUING_COUNT_KINDS } from "../core/groundingLag.js";
@@ -795,14 +795,14 @@ export function takeGroundingSkipNotice(root?: string): string | null {
 /** The committed values of `text` to keep over `rendered` (the local store's) for the kinds in `keep`:
  *  the higher counts and, when `text` counts more rules, the lines of rules neither home holds here.
  *  For a rule this checkout holds, its record decides (retired, changed, or private). */
-function carryFrom(store: HunchStore, text: string, rendered: string, keep: Iterable<CountedKind>): GroundingCarry | undefined {
+function carryFrom(root: string, store: HunchStore, text: string, rendered: string, keep: Iterable<CountedKind>): GroundingCarry | undefined {
   const committed = parseGroundingCounts(text)?.counts;
   const local = parseGroundingCounts(rendered)?.counts;
   if (!committed || !local) return undefined;
   const kinds = new Set(keep);
   const counts = { ...local, findings: committed.findings };
   for (const kind of kinds) counts[kind] = Math.max(committed[kind], local[kind]);
-  const held = new Set((["public", "private"] as const).flatMap((home) => store.recsInHome("constraints", home).map((c) => c.id)));
+  const held = new Set([...committedRecords(store, root)("constraints"), ...store.recsInHome("constraints", "private")].map((c) => c.id));
   const rules = kinds.has("constraints") && committed.constraints > local.constraints
     ? renderedRules(text).filter((rule) => !held.has(rule.id))
     : [];
@@ -818,7 +818,7 @@ function committedCarry(root: string, rel: string, store: HunchStore): Grounding
   const sources = parseGroundingCounts(own) ? [own] : groundingPlans(root, store).map(([doc]) => read(doc));
   for (const text of sources) {
     const rendered = renderHunchSection(store, root, text);
-    if (lowersUntrackedCounts(root, text, rendered)) return carryFrom(store, text, rendered, untrackedCountedKinds(root));
+    if (lowersUntrackedCounts(root, text, rendered)) return carryFrom(root, store, text, rendered, untrackedCountedKinds(root));
   }
   return undefined;
 }
