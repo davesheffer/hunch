@@ -8,6 +8,7 @@
  * cannot redirect a per-worktree query), and has a timeout. Paths come from
  * `git worktree list` on this machine only — never from a stored record.
  */
+import { askedOnce, whileGitStands } from "./gitAnswers.js";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -414,7 +415,7 @@ export function branchLanding(root: string, name: string, head: string, searched
 
 /** The default branch (origin/HEAD → origin/main|master → local main|master), or null. */
 export function resolveDefaultBranch(root: string): { name: string; ref: string; head: string } | null {
-  return defaultBranch(mainWorktreeRoot(root));
+  return whileGitStands(root, () => askedOnce(root, ["default branch"], () => defaultBranch(mainWorktreeRoot(root)) ?? undefined)) ?? null;
 }
 
 function fetchedAt(root: string): string | null {

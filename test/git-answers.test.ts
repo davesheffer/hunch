@@ -1,0 +1,111 @@
+import { test, type TestContext } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { cleanupDir } from "./fixtures.js";
+import { askedOnce, whileGitStands } from "../src/extractors/gitAnswers.js";
+import { toldDecisions } from "../src/extractors/landing.js";
+import { resolveDefaultBranch } from "../src/extractors/workspaces.js";
+import { checkedOutBranch } from "../src/extractors/git.js";
+import { DecisionSchema, type Decision } from "../src/core/types.js";
+
+const git = (root: string, ...args: string[]): string => execFileSync("git", ["-c", "commit.gpgsign=false", ...args], { cwd: root, encoding: "utf8" }).trim();
+/** Answers are not kept right after a change; wait until they are. */
+const settle = (): void => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 160); };
+
+function repo(t: TestContext): string {
+  const root = mkdtempSync(join(tmpdir(), "hunch-answers-"));
+  t.after(() => cleanupDir(root));
+  git(root, "init", "-q", "-b", "main");
+  git(root, "config", "user.email", "test@example.com");
+  git(root, "config", "user.name", "Test Human");
+  git(root, "commit", "-q", "--allow-empty", "-m", "first");
+  settle();
+  return root;
+}
+
+test("git answers: a question is asked again after anything it may depend on has changed, and only then", (t) => {
+  const root = repo(t), other = join(root, "..", `${root.split(/[\\/]/).pop()}-other`);
+  t.after(() => cleanupDir(other));
+  let asked = 0;
+  const ask = (): number => whileGitStands(root, () => askedOnce(root, ["q"], () => ++asked))!;
+  assert.equal(ask(), 1);
+  assert.equal(ask(), 1, "nothing changed");
+  const steps: Array<[string, () => void]> = [
+    ["a commit", () => git(root, "commit", "-q", "--allow-empty", "-m", "second")],
+    ["a staged file", () => { writeFileSync(join(root, "a.txt"), "a\n"); git(root, "add", "a.txt"); }],
+    ["a new branch", () => git(root, "branch", "topic/deep/one")],
+    ["a branch that moved", () => git(root, "update-ref", "refs/heads/topic/deep/one", "HEAD~1")],
+    ["another branch checked out", () => git(root, "switch", "-q", "topic/deep/one")],
+    ["a remote's default branch", () => { git(root, "update-ref", "refs/remotes/origin/main", "HEAD"); git(root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"); }],
+    ["the same, pointed elsewhere", () => { git(root, "update-ref", "refs/remotes/origin/dev", "HEAD"); settle(); ask(); git(root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/dev"); }],
+    ["packed refs", () => git(root, "pack-refs", "--all")],
+    ["another worktree", () => git(root, "worktree", "add", "-q", "--detach", other)],
+    ["a commit on no branch in that worktree", () => git(other, "commit", "-q", "--allow-empty", "-m", "elsewhere")],
+  ];
+  for (const [what, change] of steps) {
+    change(); settle();
+    const before = asked;
+    ask(); ask();
+    assert.equal(asked, before + 1, what);
+  }
+});
+
+test("git answers: right after a change nothing is kept, a failure never is, and a redirected Git is asked each time", (t) => {
+  const root = repo(t);
+  let asked = 0;
+  const ask = (): number | undefined => whileGitStands(root, () => askedOnce(root, ["q"], () => ++asked));
+  utimesSync(join(root, ".git", "logs", "HEAD"), new Date(), new Date());
+  ask(); ask();
+  assert.equal(asked, 2, "changed just now");
+  settle();
+  const fail = (): undefined => { asked++; return undefined; };
+  whileGitStands(root, () => askedOnce(root, ["f"], fail)); whileGitStands(root, () => askedOnce(root, ["f"], fail));
+  assert.equal(asked, 4, "no answer is no answer to keep");
+  process.env.GIT_INDEX_FILE = join(root, ".git", "index-of-a-hook");
+  try { ask(); ask(); } finally { delete process.env.GIT_INDEX_FILE; }
+  assert.equal(asked, 6);
+});
+
+test("git answers: the branch and the default branch are followed at once when they change", (t) => {
+  const root = repo(t);
+  assert.equal(checkedOutBranch(root), "main");
+  assert.equal(resolveDefaultBranch(root)?.name, "main");
+  git(root, "update-ref", "refs/remotes/origin/dev", "HEAD");
+  git(root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/dev");
+  git(root, "switch", "-q", "-c", "work");
+  assert.equal(checkedOutBranch(root), "work");
+  assert.equal(resolveDefaultBranch(root)?.name, "dev");
+});
+
+/** Pairs of records about one change whose commits are gone, as a squash merge leaves them. */
+function pairs(n: number): Decision[] {
+  const commit = (i: number): string => (i + 1).toString(16).padStart(40, "a");
+  return Array.from({ length: 2 * n }, (_, i) => DecisionSchema.parse({
+    id: `dec_${String(i).padStart(10, "0")}`, title: `Change ${i >> 1}`, status: "accepted", decision: `What was decided ${i}.`, date: "2026-12-01T10:00:00.000Z",
+    commit: commit(i), related_files: [], provenance: { source: "llm_draft", confidence: 0.6, evidence: [`commit:${commit(i)}`, `patch-id:${((i >> 1) + 1).toString(16).padStart(40, "b")}`] },
+  }));
+}
+
+test("told decisions: Git is not asked more for more records, nor again when nothing changed (#794)", (t) => {
+  const root = repo(t), trace = mkdtempSync(join(tmpdir(), "hunch-trace-"));
+  t.after(() => cleanupDir(trace));
+  mkdirSync(join(root, ".hunch"), { recursive: true });
+  const spawns = (records: Decision[]): number => {
+    const before = readdirSync(trace).length;
+    process.env.GIT_TRACE2_EVENT = trace;
+    try { toldDecisions(records, root, () => true); } finally { delete process.env.GIT_TRACE2_EVENT; }
+    return readdirSync(trace).length - before;
+  };
+  const again = (): void => { git(root, "commit", "-q", "--allow-empty", "-m", "next"); settle(); };
+  assert.equal(toldDecisions(pairs(3), root, () => true).filter((d) => d.status === "superseded").length, 3, "the records do meet the question");
+  again();
+  const few = spawns(pairs(3));
+  again();
+  const many = spawns(pairs(30));
+  assert.ok(few > 0, "the trace is read");
+  assert.equal(many, few);
+  assert.equal(spawns(pairs(30)), 0);
+});

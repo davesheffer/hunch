@@ -15,6 +15,7 @@ import { pathMatchesGlob } from "../core/glob.js";
 import { elsewhere } from "../core/topics.js";
 import type { Decision } from "../core/types.js";
 import type { HunchStore } from "../store/hunchStore.js";
+import { askedOnce, whileGitStands } from "./gitAnswers.js";
 import { branchesContaining, commitPatchIds, commitRepairStatus, isCompleteRepo, ownCommits } from "./git.js";
 import { initiatorChildEnv } from "../synthesis/initiator.js";
 import { currentSha, currentShas, recommitted, rewrittenFrom } from "./rewrites.js";
@@ -52,9 +53,12 @@ export const revertsTags = (body: string): string[] =>
   [...body.matchAll(/\bThis reverts commit ([0-9a-f]{40,64})\b/g)].map((m) => `${REVERTS}${m[1]}`);
 
 export function git(args: string[], cwd: string, input?: string): string {
+  return askedOnce(cwd, ["git", ...args, "", input ?? ""], () => askGit(args, cwd, input)) ?? "";
+}
+function askGit(args: string[], cwd: string, input?: string): string | undefined {
   try {
     return execFileSync("git", args, { cwd, env: initiatorChildEnv(), encoding: "utf8", input: input ?? "", stdio: ["pipe", "pipe", "ignore"], timeout: 10_000, maxBuffer: 64 * 1024 * 1024 });
-  } catch { return ""; }
+  } catch { return undefined; }
 }
 
 /** Record files git has in its index. */
@@ -81,10 +85,16 @@ export function readRefs(root: string): Refs {
 
 /** Of `shas`, those this repository has, and of those, the ones none of `refs` contains. */
 export function outside(shas: readonly string[], refs: readonly string[], root: string): { known: Set<string>; outside: Set<string> } {
-  const rows = git(["cat-file", "--batch-check=%(objectname) %(objecttype)"], root, shas.map((s) => `${s}^{commit}\n`).join("")).split("\n");
-  const full = new Map(shas.flatMap((s, i) => (rows[i]?.endsWith(" commit") ? [[s, rows[i]!.split(" ")[0]!] as const] : [])));
+  const full = commitsHere(shas, root);
   const listed = new Set(full.size ? git(["rev-list", "--stdin"], root, [...full.values(), "--not", ...refs].join("\n") + "\n").split("\n") : []);
   return { known: new Set(full.keys()), outside: new Set([...full].filter(([, f]) => listed.has(f)).map(([s]) => s)) };
+}
+
+/** Of `shas`, the commits this repository has, each with its full id. */
+function commitsHere(shas: readonly string[], root: string): Map<string, string> {
+  if (!shas.length) return new Map();
+  const rows = git(["cat-file", "--batch-check=%(objectname) %(objecttype)"], root, shas.map((s) => `${s}^{commit}\n`).join("")).split("\n");
+  return new Map(shas.flatMap((s, i) => (rows[i]?.endsWith(" commit") ? [[s, rows[i]!.split(" ")[0]!] as const] : [])));
 }
 
 /** The commit that brought a record's file into this branch: proof, for a squash merge, of where
@@ -254,10 +264,10 @@ const isDraft = (d: Decision): boolean => /^(?:inferred|llm_draft)/.test(d.prove
 /** Two commits of one second: git knows which came first. Where two commits meet never changes, so
  *  it is asked once (no answer is not kept: a commit may still be fetched). */
 const bases = new Map<string, string>();
-const olderCommit = (root: string, a: Decision, b: Decision): number => {
+const olderCommit = (root: string, a: Decision, b: Decision, here: () => Map<string, string>): number => {
   if (!a.commit || !b.commit || sameCommit(a.commit, b.commit)) return 0;
   const key = [root, a.commit, b.commit].join("\0");
-  const base = bases.get(key) ?? git(["merge-base", a.commit, b.commit], root).trim();
+  const base = bases.get(key) ?? (here().has(a.commit) && here().has(b.commit) ? git(["merge-base", a.commit, b.commit], root).trim() : "");
   if (base && bases.size < 10_000) bases.set(key, base);
   if (base && sameCommit(base, a.commit)) return -1;
   if (base && sameCommit(base, b.commit)) return 1;
@@ -281,10 +291,13 @@ function onePerChange(told: Decision[], stored: readonly Decision[], root: strin
   });
   const by = new Map<string, Decision>();
   const weight = (d: Decision): number => (d.provenance.source.includes("human") ? 2 : isDraft(d) ? 0 : 1);
+  // Most of these commits were squashed away and are gone: one question says which are left.
+  let known: Map<string, string> | undefined;
+  const here = (): Map<string, string> => (known ??= commitsHere([...new Set([...byPatch.values()].flatMap((same) => (same.length < 2 ? [] : same.flatMap((i) => told[i]!.commit ?? []))))], root));
   for (const same of byPatch.values()) {
     if (same.length < 2) continue;
     // In force here, so not one that is told as another branch's, or as history.
-    const first = same.map((i) => told[i]!).filter(stands).sort((a, b) => weight(b) - weight(a) || a.date.localeCompare(b.date) || olderCommit(root, a, b) || a.id.localeCompare(b.id))[0];
+    const first = same.map((i) => told[i]!).filter(stands).sort((a, b) => weight(b) - weight(a) || a.date.localeCompare(b.date) || olderCommit(root, a, b, here) || a.id.localeCompare(b.id))[0];
     if (!first) continue;
     const from = stored.find((d) => d.id === first.id)!;
     for (const i of same) {
@@ -300,7 +313,7 @@ function onePerChange(told: Decision[], stored: readonly Decision[], root: strin
  *  current; one whose work was dropped, amended or reverted is history; a decision that such a
  *  one had replaced is current again. For reading only: never write these back. */
 export function toldDecisions(stored: Decision[], root: string, isPublic: (id: string) => boolean): Decision[] {
-  return onePerChange(tell(followed(stored, root), root, isPublic), stored, root);
+  return whileGitStands(root, () => onePerChange(tell(followed(stored, root), root, isPublic), stored, root));
 }
 
 function tell(decisions: Decision[], root: string, isPublic: (id: string) => boolean): Decision[] {

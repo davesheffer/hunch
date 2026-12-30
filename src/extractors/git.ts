@@ -1,5 +1,6 @@
 /** Deterministic git introspection for the extractor + learning loop.
  *  No LLM here — just parsing what git already knows. */
+import { askedOnce, whileGitStands } from "./gitAnswers.js";
 import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { availableParallelism, devNull, tmpdir } from "node:os";
@@ -3170,7 +3171,7 @@ export function currentBranch(cwd: string): string {
  *  and it strips an inherited hook GIT_DIR/GIT_WORK_TREE the way a memory commit does,
  *  so the auto-commit policy checks the same repository the commit lands in. */
 export function checkedOutBranch(cwd: string): string {
-  const ref = gitSafeIsolated(["symbolic-ref", "-q", "HEAD"], cwd);
+  const ref = whileGitStands(cwd, () => askedOnce(cwd, ["branch"], () => gitSafeIsolated(["symbolic-ref", "-q", "HEAD"], cwd) || undefined)) ?? "";
   return ref.startsWith("refs/heads/") ? ref.slice("refs/heads/".length) : "";
 }
 
@@ -4702,6 +4703,9 @@ export interface OwnCommit { sha: string; branch: string; at: number; amended: s
 /** The commits made in this worktree (HEAD's reflog), newest first, each with the branch that was
  *  checked out ("" when detached or not known) and, for an amend, the commit it replaced. */
 export function ownCommits(cwd: string, max = 200): OwnCommit[] {
+  return askedOnce(cwd, ["own commits", String(max)], () => { const own = readOwnCommits(cwd, max); return own.length ? own : undefined; }) ?? [];
+}
+function readOwnCommits(cwd: string, max: number): OwnCommit[] {
   const rows = gitSafe(["log", "-g", `-n${max}`, "--date=unix", "--format=%H%x1f%gd%x1f%gs", "HEAD"], cwd).split("\n").filter(Boolean)
     .map((row) => { const [sha = "", when = "", what = ""] = row.split("\x1f"); return { sha, at: Number(/@\{(\d+)\}/.exec(when)?.[1] ?? 0) * 1000, what }; });
   const name = (ref: string): string => (/^[0-9a-f]{40,64}$/.test(ref) ? "" : ref);
