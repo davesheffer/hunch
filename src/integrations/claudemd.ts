@@ -132,8 +132,9 @@ export function memoryKeptElsewhere(root: string): boolean {
 
 function renderSectionFresh(store: HunchStore, root: string | undefined, variant: "lean" | "full", carry?: GroundingCarry): string {
   const lean = variant === "lean";
+  // Records with a file here only: the block is committed, and must not say what this branch lacks.
   const local = store.json
-    .loadAll("constraints")
+    .loadFiles("constraints")
     .filter((c) => c.status !== "retired" && !c.valid_to)
     .sort((a, b) => sev(b.severity) - sev(a.severity))
     .slice(0, TOP_INVARIANTS)
@@ -142,13 +143,13 @@ function renderSectionFresh(store: HunchStore, root: string | undefined, variant
   const rules = [...(carry?.rules ?? []), ...local].map((r) => r.line).sort((a, b) => lineSev(b) - lineSev(a)).slice(0, TOP_INVARIANTS);
 
   const counts: GroundingCounts = carry?.counts ?? {
-    decisions: store.json.loadAll("decisions").length,
-    bugs: store.json.loadAll("bugs").length,
-    constraints: store.json.loadAll("constraints").length,
-    components: store.json.loadAll("components").length,
+    decisions: store.json.loadFiles("decisions").length,
+    bugs: store.json.loadFiles("bugs").length,
+    constraints: store.json.loadFiles("constraints").length,
+    components: store.json.loadFiles("components").length,
     // Public policies only: private-overlay policies must not change the committed block.
     policies: root ? new PolicyRepository(root, store).listPolicies({ publicOnly: true }).length : 0,
-    findings: store.json.loadAll("findings").filter((f) => f.triage === "open" || f.triage === "accepted-risk" || f.triage === "scheduled").length,
+    findings: store.json.loadFiles("findings").filter((f) => f.triage === "open" || f.triage === "accepted-risk" || f.triage === "scheduled").length,
   };
 
   // Name the policy tools only where the MCP server registers them by default

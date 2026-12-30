@@ -802,7 +802,7 @@ function carryFrom(store: HunchStore, text: string, rendered: string, keep: Iter
   const kinds = new Set(keep);
   const counts = { ...local, findings: committed.findings };
   for (const kind of kinds) counts[kind] = Math.max(committed[kind], local[kind]);
-  const held = new Set((["public", "private"] as const).flatMap((home) => store.recsInHome("constraints", home).map((c) => c.id)));
+  const held = new Set([...store.json.loadFiles("constraints"), ...store.recsInHome("constraints", "private")].map((c) => c.id));
   const rules = kinds.has("constraints") && committed.constraints > local.constraints
     ? renderedRules(text).filter((rule) => !held.has(rule.id))
     : [];
