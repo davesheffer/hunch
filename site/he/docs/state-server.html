@@ -59,7 +59,7 @@
 hunch serve">העתקה</button><pre tabindex="0"><code><i>$</i> <b>hunch serve init --partition organization:acme --root ./acme --principal support-agent</b>
 token for support-agent (shown once — only its sha256 is stored): …
 <i>$</i> <b>hunch serve</b>
-hunch 2.5.1 serving nuryel.state/1 on http://127.0.0.1:7474 — organization/acme (1 principal(s))
+hunch 2.5.2 serving nuryel.state/1 on http://127.0.0.1:7474 — organization/acme (1 principal(s))
 Shared state view: http://127.0.0.1:7474/operator</code></pre></div>
 <p>האפשרות <code>--partition</code> אומרת של מי הרשומות: <code>organization</code>, <code>team</code>, <code>user</code> או <code>repository</code>, ושם. האפשרות <code>--principal</code> היא הסוכן שמקבל את ה-token.</p>
 <p>כדי לראות את הרשומות, פותחים את <code>/operator</code> בדפדפן. העמוד הוא לקריאה בלבד.</p>
@@ -97,7 +97,7 @@ hunch state --pretty read --scope organization:acme --subject customer:northwind
 <h2 id="limits">מגבלות<a class="anchor" href="#limits" aria-label="קישור אל מגבלות">#</a></h2>
 <ul><li>השרת מאזין רק במכונה שהוא רץ עליה. כדי להגיע אליו ממקום אחר, אתם שמים לפניו חיבור מאובטח.</li><li>אתם מריצים אותו ואתם אחראים לגיבויים. אין גרסה מתארחת.</li><li>הוא שומר מה שסוכנים כותבים. הוא לא בודק אם זה נכון.</li></ul>
 <nav class="turn" aria-label="עוד עמודים"><a href="/he/docs/devops"><span>הקודם</span>קבצי DevOps</a><a class="next" href="/he/docs/settings"><span>הבא</span>הגדרות</a></nav>
-<p class="edit">לגרסה 2.5.1. <a href="https://github.com/davesheffer/hunch/blob/main/docs/he/features/state-server.md">העמוד ב-GitHub</a></p>
+<p class="edit">לגרסה 2.5.2. <a href="https://github.com/davesheffer/hunch/blob/main/docs/he/features/state-server.md">העמוד ב-GitHub</a></p>
 </main>
 <nav class="toc" aria-label="בעמוד הזה"><h2>בעמוד הזה</h2><a href="#start-one">הפעלה</a><a href="#write-and-read">כתיבה וקריאה</a><a href="#kinds-of-records">סוגי רשומות</a><a href="#limits">מגבלות</a></nav>
 </div>

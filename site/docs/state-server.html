@@ -58,7 +58,7 @@
 hunch serve">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch serve init --partition organization:acme --root ./acme --principal support-agent</b>
 token for support-agent (shown once — only its sha256 is stored): …
 <i>$</i> <b>hunch serve</b>
-hunch 2.5.1 serving nuryel.state/1 on http://127.0.0.1:7474 — organization/acme (1 principal(s))
+hunch 2.5.2 serving nuryel.state/1 on http://127.0.0.1:7474 — organization/acme (1 principal(s))
 Shared state view: http://127.0.0.1:7474/operator</code></pre></div>
 <p><code>--partition</code> says whose records these are: <code>organization</code>, <code>team</code>, <code>user</code> or <code>repository</code>, and a name. <code>--principal</code> is the agent that gets the token.</p>
 <p>Open <code>/operator</code> in a browser to look at the records. It is read-only.</p>
@@ -96,7 +96,7 @@ hunch state --pretty read --scope organization:acme --subject customer:northwind
 <h2 id="limits">Limits<a class="anchor" href="#limits" aria-label="Link to Limits">#</a></h2>
 <ul><li>The server listens only on its own machine. To reach it from elsewhere, you put a secure connection in front of it.</li><li>You run it and make backups yourself. There is no hosted version.</li><li>It stores what agents write. It doesn't check whether it is true.</li></ul>
 <nav class="turn" aria-label="More pages"><a href="/docs/devops"><span>Before</span>DevOps files</a><a class="next" href="/docs/settings"><span>Next</span>Settings</a></nav>
-<p class="edit">For version 2.5.1. <a href="https://github.com/davesheffer/hunch/blob/main/docs/features/state-server.md">This page on GitHub</a></p>
+<p class="edit">For version 2.5.2. <a href="https://github.com/davesheffer/hunch/blob/main/docs/features/state-server.md">This page on GitHub</a></p>
 </main>
 <nav class="toc" aria-label="On this page"><h2>On this page</h2><a href="#start-one">Start one</a><a href="#write-and-read">Write and read</a><a href="#kinds-of-records">Kinds of records</a><a href="#limits">Limits</a></nav>
 </div>
