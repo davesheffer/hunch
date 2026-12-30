@@ -13,8 +13,8 @@
  *
  * Two HOMES, mirroring where memory itself lives (dec_9c4289a4bb / d7bad4ccb7):
  *   - public  — pages under <repo>/wiki/, rendered from the PUBLIC store ONLY
- *               (`store.json`, never the overlay): committed pages are a
- *               publicly-posted leak surface.
+ *               (committedRecords, never the overlay nor another worktree's
+ *               uncommitted records): committed pages are a publicly-posted leak surface.
  *   - private — `hunch wiki --private`: pages under the OVERLAY repo's root
  *               (sibling of its .hunch/), rendered from the FULL union
  *               (`store.recs`, overlay included). Nothing lands in the public
@@ -39,6 +39,7 @@ import { scanRepoDocs, type RepoDoc } from "../core/docscan.js";
 import { adoptedSlug, adoptionHash, renderAdoptedDoc } from "./adopt.js";
 import { assembleGraphData, renderGraphPage, type WikiGraphData } from "./graph.js";
 import type { Decision } from "../core/types.js";
+import { committedRecords } from "../store/committedRecords.js";
 import type { HunchStore } from "../store/hunchStore.js";
 import type { Component, Constraint, EntityKind, EntityFor } from "../core/types.js";
 import type { DriftFinding } from "../core/drift.js";
@@ -183,6 +184,10 @@ function owns(prefixes: string[], file: string): boolean {
 const clip = (s: string, n: number): string => (s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s);
 const SEV = { blocking: 3, warning: 2, advisory: 1, critical: 4, high: 3, medium: 2, low: 1 } as Record<string, number>;
 
+/** The records a wiki of this source may tell. */
+const wikiRecords = (store: HunchStore, source: WikiSource): <K extends EntityKind>(kind: K) => EntityFor[K][] =>
+  source === "all" ? (kind) => store.recs(kind) : committedRecords(store, store.publicRoot);
+
 /** Assemble one component's pack — pure graph queries, no LLM. `source` decides
  *  the leak boundary: "public" reads the committed store only; "all" unions the
  *  private overlay and must only ever feed a PRIVATE home's pages. `repoDocs`
@@ -195,7 +200,7 @@ export function assemblePack(
   adoptedPageByRel: ReadonlyMap<string, string> = new Map(),
   slugById: ReadonlyMap<string, string> = new Map(),
 ): WikiPack {
-  const read = <K extends EntityKind>(kind: K): EntityFor[K][] => (source === "all" ? store.recs(kind) : store.json.loadAll(kind));
+  const read = wikiRecords(store, source);
   const prefixes = component.paths.map(globPrefix);
 
   const symbols = read("symbols")
@@ -299,8 +304,9 @@ const DOC_BADGE: Record<string, string> = { grounded: "✅ grounded", stale: "�
  *  stored mark and not by this checkout, so that the pages read the same from every branch. A
  *  decision kept in the code repository counts wherever its file is. */
 function wikiDecisions(store: HunchStore, source: WikiSource): Decision[] {
-  if (source !== "all") return store.json.loadAll("decisions");
-  return store.recs("decisions").filter((d) => !d.provenance.evidence.some((e) => /^(?:unmerged|dropped):/.test(e)) || !!store.json.get("decisions", d.id));
+  const decisions = wikiRecords(store, source)("decisions");
+  if (source !== "all") return decisions;
+  return decisions.filter((d) => !d.provenance.evidence.some((e) => /^(?:unmerged|dropped):/.test(e)) || !!store.json.get("decisions", d.id));
 }
 
 /** `docsLinkable`: pages in the MAIN repo can relative-link ../<doc>; a private
@@ -653,7 +659,7 @@ export function wikiStatus(store: HunchStore, home: WikiHome, srcRoot: string): 
   const manifest = readWikiManifestAt(home.manifestPath);
   const decisions = wikiDecisions(store, home.source);
   const docs = scanRepoDocs(decisions, srcRoot);
-  const components = (home.source === "all" ? store.recs("components") : store.json.loadAll("components"))
+  const components = wikiRecords(store, home.source)("components")
     .filter((c) => c.status === "active")
     .sort(compareWikiComponents);
 
@@ -700,7 +706,7 @@ export function wikiStatus(store: HunchStore, home: WikiHome, srcRoot: string): 
   // actual inputs (rows, repo-wide invariants, doc counts) so a repo-wide
   // constraint change or a component rename re-renders it — and deleting or
   // hand-editing it grades stale instead of staying invisible forever.
-  const repoWide = (home.source === "all" ? store.recs("constraints") : store.json.loadAll("constraints"))
+  const repoWide = wikiRecords(store, home.source)("constraints")
     .filter((c) => c.status !== "retired" && included(c.scope).every((g) => globPrefix(g) === ""))
     .sort((a, b) => (SEV[b.severity] ?? 0) - (SEV[a.severity] ?? 0) || compareCodeUnits(a.id, b.id))
     .slice(0, 10);

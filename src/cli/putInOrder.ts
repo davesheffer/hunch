@@ -13,7 +13,7 @@ import { isGitRepo, isLinkedWorktree, syncExistingHunch, unpushedMemory } from "
 import { isParserLoadError } from "../extractors/nativeTreeSitter.js";
 import { bringBackReverted } from "../extractors/revertedAway.js";
 import { followAdrs } from "../integrations/adrFollow.js";
-import { refreshHlds } from "../integrations/generatedExports.js";
+import { refreshAdrs, refreshHlds } from "../integrations/generatedExports.js";
 import { cloneHooksLine } from "../integrations/cloneHooks.js";
 import { settledLine, settleFindings } from "../integrations/findingState.js";
 import { hooksWaitForLines, memoryStranded, refreshLocalIndex } from "../integrations/gitFootprint.js";
@@ -23,7 +23,6 @@ import { renewClaudeHooks } from "../integrations/scaffold.js";
 import { mendLeftConflicts } from "../integrations/leftConflicts.js";
 import { bringBackEnglish } from "../integrations/lostEnglish.js";
 import { moveCameBack } from "../integrations/homePolicy.js";
-import { refreshMadrCorpus } from "../integrations/madrManifest.js";
 import { refreshExistingGrounding } from "../integrations/providers.js";
 import { sharedRemoteFor } from "../integrations/sharedRoute.js";
 import { pendingSignoffs } from "../integrations/signoffSession.js";
@@ -129,7 +128,7 @@ export async function putInOrder(store: HunchStore, root: string, { pulled, why 
     // The person asked for order, so a document left as it was until now is written too.
     const refreshed = refreshExistingGrounding(root, store, { asked: "text" });
     if (refreshed.length) did.push(`Updated ${refreshed.join(", ")}${inNextCommitMode(paths.hunch) ? " for you to commit" : ""}`);
-    const adr = refreshMadrCorpus(store.json.loadAll("decisions"), root, new Date().toISOString());
+    const adr = refreshAdrs(store, root);
     if (adr && (adr.written || adr.removed)) did.push(`Updated the decision documents in ${adr.dir}/`);
     const hld = store.graphMissing() ? [] : refreshHlds(store, root).changed;
     if (hld.length) did.push(`Updated ${hld.join(", ")}`);

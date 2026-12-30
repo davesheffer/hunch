@@ -22,6 +22,7 @@
 import { existsSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { liveSuccessor, type HunchStore } from "../store/hunchStore.js";
+import { committedRecords } from "../store/committedRecords.js";
 import { isBareDraft } from "./statedReason.js";
 import { toPosixTarget } from "./paths.js";
 import { rejectedYetTaken } from "./dupdetect.js";
@@ -293,7 +294,7 @@ export function computeDrift(store: HunchStore, root: string, deps: { commitReso
   //     computed from exactly the records allowed to reach it (an overlay record
   //     leaking into a public drift report is the same class of bug as one
   //     leaking into the export itself). Fires only where a corpus was exported.
-  if (!recordsOnly) findings.push(...computeMadrDrift(store.json.loadAll("decisions"), root));
+  if (!recordsOnly) findings.push(...computeMadrDrift(committedRecords(store, root)("decisions"), root));
 
   // 6b'. The other way round: a document somebody imported says something else now.
   if (!recordsOnly) findings.push(...adrChanges(store, root).map((c) => ({ kind: "adr-changed" as const, id: c.rel, detail: c.text })));
