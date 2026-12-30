@@ -1,6 +1,6 @@
 /** Deterministic git introspection for the extractor + learning loop.
  *  No LLM here — just parsing what git already knows. */
-import { askedOnce, whileGitStands } from "./gitAnswers.js";
+import { askedOnce } from "./gitAnswers.js";
 import { headOf } from "./headfile.js";
 import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -3172,7 +3172,7 @@ export function currentBranch(cwd: string): string {
  *  and it strips an inherited hook GIT_DIR/GIT_WORK_TREE the way a memory commit does,
  *  so the auto-commit policy checks the same repository the commit lands in. */
 export function checkedOutBranch(cwd: string): string {
-  const ref = whileGitStands(cwd, () => askedOnce(cwd, ["branch"], () => gitSafeIsolated(["symbolic-ref", "-q", "HEAD"], cwd) || undefined)) ?? "";
+  const ref = gitSafeIsolated(["symbolic-ref", "-q", "HEAD"], cwd);
   return ref.startsWith("refs/heads/") ? ref.slice("refs/heads/".length) : "";
 }
 

@@ -34,7 +34,9 @@ function markOf(root: string): string {
     return !!s;
   };
   try {
-    parts.push(readFileSync(join(dirs.own, "HEAD"), "utf8"));
+    const head = readFileSync(join(dirs.own, "HEAD"), "utf8");
+    parts.push(head);
+    if (head.startsWith("ref: ")) look(join(dirs.common, head.slice(5).trim()));
     // Without a log of HEAD, or with refs kept another way, the files don't say enough.
     if (!look(join(dirs.own, "logs", "HEAD")) || statSync(join(dirs.common, "reftable"), { throwIfNoEntry: false })) return "";
     for (const f of ["index", "config.worktree"]) look(join(dirs.own, f));

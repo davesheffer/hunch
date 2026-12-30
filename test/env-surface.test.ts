@@ -46,6 +46,7 @@ const PASSTHROUGH = /for \(const (\w+) of \[([^\]]*)\]\)\s*\{?\s*if \(process\.e
 /** Dynamic env reads (non-literal key or a destructuring rest), `file: expression` -> why it is safe.
  *  Each needs a reason; a new dynamic read fails until it is listed here. */
 const DYNAMIC_ALLOW: Record<string, string> = {
+  "src/extractors/gitAnswers.ts: process.env[name]": "asks whether one of Git's own variables (the REDIRECTS list, none of them Hunch's) points Git elsewhere; nothing is kept then",
   "src/extractors/nativeTreeSitter.ts: process.env[key]": "saves the native-binding override keys it is about to set, to restore them afterwards; keys come from NATIVE_PACKAGES, not user input",
   "src/cli/hookDaemon.ts: process.env[name]": "setEnv mirrors the requesting client's allow-listed environment into the daemon process (names come from that env, not user input); every variable Hunch itself reads is registered by its literal read elsewhere",
   "src/store/hunchStore.ts: process.env[name]": "numEnv(name) helper; every caller passes a literal name, which discovery reads through the \\w*Env(\"X\") pattern",

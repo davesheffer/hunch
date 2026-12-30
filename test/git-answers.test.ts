@@ -115,9 +115,10 @@ test("git answers: a link into another repository is asked about that repository
   mkdirSync(join(inner, "sub"));
   symlinkSync(join(inner, "sub"), link, "junction");
   settle();
-  assert.equal(checkedOutBranch(link), "main");
+  const branch = (): string => whileGitStands(link, () => askedOnce(link, ["branch"], () => git(link, "branch", "--show-current")))!;
+  assert.equal(branch(), "main");
   git(inner, "switch", "-q", "-c", "work");
-  assert.equal(checkedOutBranch(link), "work");
+  assert.equal(branch(), "work");
 });
 
 /** Pairs of records about one change whose commits are gone, as a squash merge leaves them. */
