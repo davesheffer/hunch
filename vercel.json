@@ -25,6 +25,26 @@
       "destination": "https://www.hunchmemory.com/:path*",
       "permanent": true
     },
+    {
+      "source": "/",
+      "has": [{ "type": "host", "value": "hunch-pi.vercel.app" }],
+      "destination": "https://www.hunchmemory.com/",
+      "permanent": true
+    },
+    {
+      "source": "/blog/post",
+      "has": [{ "type": "query", "key": "slug", "value": "(?<slug>[a-z0-9-]+)" }],
+      "destination": "/blog/:slug",
+      "permanent": true
+    },
+    {
+      "source": "/:locale(he|ru|ar|es)/blog/post",
+      "has": [{ "type": "query", "key": "slug", "value": "(?<slug>[a-z0-9-]+)" }],
+      "destination": "/:locale/blog/:slug",
+      "permanent": true
+    },
+    { "source": "/blog/post", "destination": "/blog", "permanent": false },
+    { "source": "/:locale(he|ru|ar|es)/blog/post", "destination": "/:locale/blog", "permanent": false },
     { "source": "/cookbook", "destination": "/docs/start", "permanent": true }
   ]
 }

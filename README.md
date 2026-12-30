@@ -99,6 +99,7 @@ Hunch looks for a new version at most once a day. `HUNCH_NO_UPDATE_CHECK=1` stop
 - [Which actions need a person](docs/person-actions.md) and [the life of a rule](docs/rule-lifecycle.md)
 - [Changelog](CHANGELOG.md)
 - [VS Code extension](vscode-extension/README.md)
+- [Hunch on Glama](https://glama.ai/mcp/servers/davesheffer/hunch), where you can browse its MCP tools before you install it
 - [Questions and problems](https://github.com/davesheffer/hunch/issues)
 - [Contributing](CONTRIBUTING.md)
 

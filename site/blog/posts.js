@@ -1,6 +1,6 @@
 /* Hunch blog — content as data. One pinned post; the rest are supporting angles.
-   Rendered by index.html (the list) and post.html (?slug=…). Plain ES module-free
-   global so it works on a static host with no build step. */
+   Rendered by index.html (the list). tooling/generate-site-locales.mjs writes one page per
+   post from it, so run that after any change here. */
 window.POSTS = [
   {
     slug: "the-road-to-2-2",
@@ -375,7 +375,7 @@ hunch init</code></pre>
     dek: "A memory tool that needs babysitting is a memory tool you stop trusting — and worse, one that can quietly record the wrong thing. v1.9.4 closes the two failure smells that corrode trust fastest: one assistant working across projects colliding with itself, and generated hooks running a different Hunch than the one that wrote them. 1.9 made memory shared; the point of everything since is to make it boring.",
     date: "2026-07-31", tag: "Release", read: "6 min", pinned: false,
     body: `
-<p class="lead">Engineering memory has a property most tools don't: <strong>its value collapses the moment you doubt it.</strong> A flaky linter is annoying. A flaky memory is worse than none — a decision that half-lands, a capture that files itself under the wrong project, a hook running last month's version against this month's graph doesn't just fail, it <em>records something untrue</em>, and every future session inherits the lie. <a class="link" href="/blog/post?slug=one-memory-for-the-whole-team">v1.9.0</a> made memory shared across a whole team. v1.9.4 is about the less glamorous obligation that creates: the substrate has to be boring.</p>
+<p class="lead">Engineering memory has a property most tools don't: <strong>its value collapses the moment you doubt it.</strong> A flaky linter is annoying. A flaky memory is worse than none — a decision that half-lands, a capture that files itself under the wrong project, a hook running last month's version against this month's graph doesn't just fail, it <em>records something untrue</em>, and every future session inherits the lie. <a class="link" href="/blog/one-memory-for-the-whole-team">v1.9.0</a> made memory shared across a whole team. v1.9.4 is about the less glamorous obligation that creates: the substrate has to be boring.</p>
 
 <h2>Two failure smells every multi-project setup knows</h2>
 <p><strong>The assistant that works everywhere, colliding with itself.</strong> Modern MCP assistants hop between workspaces in one long-lived session. Until now, that shape could go wrong two ways: the server's idea of the repository root could drift when the client's workspace changed, and two decision captures landing at the same moment could step on each other. In a memory system both are corruption vectors, not inconveniences — a record attached to the wrong root is a graph that lies about which codebase learned the lesson.</p>
@@ -446,7 +446,7 @@ hunch impact origin/main          # what this branch actually reaches</code></pr
 <p>And the shortcut is the norm, not the exception. Veracode's 2025 GenAI code security report found <strong>45% of AI-generated code introduces known vulnerability classes</strong>; other 2025 research measured a <strong>153% increase in design-level flaws</strong> — authentication bypasses, improper session handling — exactly the class that lives in the call graph, not in any single line. Surface-level quality is what models are best at. Architecture is what they miss. In a dynamic language, nothing built-in notices.</p>
 
 <h2>The violation, in Python this time</h2>
-<p>The flagship example from <a class="link" href="/blog/post?slug=ai-ignores-your-architecture">our benchmark</a>, translated:</p>
+<p>The flagship example from <a class="link" href="/blog/ai-ignores-your-architecture">our benchmark</a>, translated:</p>
 <pre><code># app/api/orders.py — the route goes through the service layer
 from app.services.orders import fetch_orders
 
@@ -472,7 +472,7 @@ hunch conform --strict   # blocks in pre-commit and the CI PR gate</code></pre>
 <p>Python does have architecture tooling, and the good parts deserve naming. <a class="link" href="https://import-linter.readthedocs.io/">Import Linter</a> enforces contracts over the import graph — layers, forbidden imports, independence — and if your invariants are module-import-shaped, it's a solid, deterministic tool. Tach offered module boundaries with explicit public interfaces. Two structural gaps remain, though:</p>
 <ul>
 <li><strong>The import graph isn't the call graph.</strong> "The domain package must not import Django" is an import contract. "<code>charge()</code> must always reach <code>verify_session()</code>" is not — it's call-level reachability, and a must-<em>reach</em> at that. Import contracts can't express it in either direction.</li>
-<li><strong>A config rule has no memory.</strong> An <code>.importlinter</code> contract that fires tells you a rule id. It doesn't know the incident that motivated it, the decision that recorded it, or the bug it prevents reopening — the <a class="link" href="/blog/post?slug=the-receipt">receipt</a> that makes developers keep a gate instead of deleting it.</li>
+<li><strong>A config rule has no memory.</strong> An <code>.importlinter</code> contract that fires tells you a rule id. It doesn't know the incident that motivated it, the decision that recorded it, or the bug it prevents reopening — the <a class="link" href="/blog/the-receipt">receipt</a> that makes developers keep a gate instead of deleting it.</li>
 </ul>
 <p>There's also a durability lesson sitting in plain sight: Tach stopped being maintained in mid-2025. Rules that live in one tool's config format share that tool's fate. Hunch's invariants are committed JSON in your repo, enforced by reachability over a graph any indexer can rebuild — and the same records ground every MCP assistant working in the codebase. The rule outlives the tooling fashion around it.</p>
 
@@ -728,7 +728,7 @@ hunch conform --strict   # also runs inside hunch check --strict and the CI gate
 <p>Only an explicit pin can fire — never a semantic guess about what your prose "probably" means. Unpinned markers ground but never gate. And <code>hunch heal</code> walks the reconciliation read-only: it shows you exactly which section drifted and which decision to rewrite it against. It never touches your prose.</p>
 
 <h2>Why this is the point, not a feature</h2>
-<p>We benchmarked context injection <a class="link" href="/blog/post?slug=ai-ignores-your-architecture">earlier this year</a>: telling the model the rule cut violations 58% → 16% — and the frontier model still ignored a rule it was shown 60% of the time. The lesson generalizes: <strong>anything advisory decays</strong> — model attention, prose docs, memory features. What holds is the thing that can say no.</p>
+<p>We benchmarked context injection <a class="link" href="/blog/ai-ignores-your-architecture">earlier this year</a>: telling the model the rule cut violations 58% → 16% — and the frontier model still ignored a rule it was shown 60% of the time. The lesson generalizes: <strong>anything advisory decays</strong> — model attention, prose docs, memory features. What holds is the thing that can say no.</p>
 <p>That's the same spine Hunch runs on everywhere: the code is held to the graph (Architectural Conformance), and now the docs are too. <strong>Memory that gates, not just recalls.</strong></p>
 
 <h2>Also in v1.1</h2>
@@ -756,7 +756,7 @@ hunch conform --strict   # also runs inside hunch check --strict and the CI gate
 <p>Semgrep lets you write custom rules, and they're good — for patterns. The moment the rule needs to know <em>where a symbol sits in the architecture</em> and <em>what it can reach</em>, you're outside what a pattern engine can express. SonarQube's custom rules need a Java plugin and an AST walk; even then there's no notion of "the architecture" — just the file under the cursor. The tools are structurally local. Architecture is global.</p>
 <h2>And AI makes this the main event</h2>
 <p>When humans wrote code slowly, architectural drift was slow too — caught in review, by people who held the system in their heads. AI generates thousands of lines a session, from a local context window that doesn't hold your layering. The violations it ships are overwhelmingly the <em>semantic</em> kind: a shortcut that's locally reasonable and globally wrong, with no bad pattern to flag. Your linter is green while your architecture erodes.</p>
-<p>The fix isn't a better pattern. It's a different primitive: compile the rule into a <strong>reachability check over the graph your tools already build</strong>, and enforce it deterministically. That's <a href="/blog/post?slug=architectural-conformance-explained">architectural conformance</a> — and it's the one class of AI mistake the incumbents structurally can't reach.</p>
+<p>The fix isn't a better pattern. It's a different primitive: compile the rule into a <strong>reachability check over the graph your tools already build</strong>, and enforce it deterministically. That's <a href="/blog/architectural-conformance-explained">architectural conformance</a> — and it's the one class of AI mistake the incumbents structurally can't reach.</p>
 `,
   },
 
@@ -775,7 +775,7 @@ hunch conform --strict   # also runs inside hunch check --strict and the CI gate
 <h2>The melting iceberg</h2>
 <p>There's a second finding that should worry anyone betting the farm on context. Stronger models violate <em>less</em> unprompted (Opus 33% vs Sonnet 67% vs Haiku 73%). So as models improve, prevention has less to prevent — and what's left, it prevents less reliably. The value of a probabilistic nudge is shrinking from both ends.</p>
 <h2>What survives</h2>
-<p>The thing that doesn't depend on the model's mood is a gate with no model in it — one that blocks the violating change in CI regardless of what the AI decided or how confidently it decided it. Injection is the assist. The <a href="/blog/post?slug=prevent-and-catch">deterministic gate is the guarantee</a>. You need both, and the benchmark is why.</p>
+<p>The thing that doesn't depend on the model's mood is a gate with no model in it — one that blocks the violating change in CI regardless of what the AI decided or how confidently it decided it. Injection is the assist. The <a href="/blog/prevent-and-catch">deterministic gate is the guarantee</a>. You need both, and the benchmark is why.</p>
 `,
   },
 
@@ -802,7 +802,7 @@ hunch conform --strict   # also runs inside hunch check --strict and the CI gate
 <h2>Drift, not just diffs</h2>
 <p>Because it checks the <em>state</em> of the graph, conformance catches violations a diff-based tool can't see — including drift introduced indirectly. If a refactor three modules away makes <code>charge</code> stop reaching <code>verifySession</code>, no line in <code>charge.ts</code> changed, yet the intent is now false of the code. Conformance flags it. The recorded "why" still holds; the code no longer honors it.</p>
 <h2>Where it runs</h2>
-<p>The same check runs in three places: <code>hunch conform</code> on demand, <code>hunch check --strict</code> at commit time (so it's in the pre-commit hook), and the <code>hunch ci</code> PR gate — which blocks the merge, with the <a href="/blog/post?slug=the-receipt">receipt</a>. One predicate, enforced everywhere, no model in the loop.</p>
+<p>The same check runs in three places: <code>hunch conform</code> on demand, <code>hunch check --strict</code> at commit time (so it's in the pre-commit hook), and the <code>hunch ci</code> PR gate — which blocks the merge, with the <a href="/blog/the-receipt">receipt</a>. One predicate, enforced everywhere, no model in the loop.</p>
 `,
   },
 

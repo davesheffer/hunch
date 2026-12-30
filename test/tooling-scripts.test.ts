@@ -171,14 +171,14 @@ test("generate-public-proof.mjs fails without writing when the decisions dir is 
 });
 
 // ---------------------------------------------------------------- generate-sitemap.mjs
-test("generate-sitemap.mjs maps clean URLs, expands blog slugs, excludes og.html, dates from git", (t) => {
+test("generate-sitemap.mjs maps clean URLs, excludes og.html, dates from git", (t) => {
   const root = stage(t, "generate-sitemap.mjs", {
     "site/index.html": "<!doctype html>",
     "site/docs.html": "<!doctype html>",
     "site/og.html": "<!doctype html>",
     "site/he/blog/index.html": "<!doctype html>",
-    "site/blog/post.html": "<!doctype html>",
-    "site/blog/posts.js": "window.POSTS = [{ slug: 'a b' }, { slug: 'second' }, { title: 'no slug' }];",
+    "site/blog/first/index.html": "<!doctype html>",
+    "site/blog/second/index.html": "<!doctype html>",
   });
   const git = (...args: string[]) => execFileSync("git", args, {
     cwd: root, stdio: "pipe",
@@ -194,18 +194,11 @@ test("generate-sitemap.mjs maps clean URLs, expands blog slugs, excludes og.html
   const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
   const origin = "https://www.hunchmemory.com";
   assert.deepEqual(locs, [
-    `${origin}/`, `${origin}/blog/post?slug=a%20b`, `${origin}/blog/post?slug=second`, `${origin}/docs`, `${origin}/he/blog`,
+    `${origin}/`, `${origin}/blog/first`, `${origin}/blog/second`, `${origin}/docs`, `${origin}/he/blog`,
   ]);
   assert.equal([...xml.matchAll(/<lastmod>2026-05-04<\/lastmod>/g)].length, 5, "committed files use git commit date");
   assert.match(xml, /<loc>https:\/\/www\.hunchmemory\.com\/<\/loc>\n {4}<lastmod>[^<]+<\/lastmod>\n {4}<priority>1\.0<\/priority>/);
   assert.match(xml, /\/docs<\/loc>\n.*\n {4}<priority>0\.8<\/priority>/);
-});
-
-test("generate-sitemap.mjs fails when a blog post page exists without posts.js", (t) => {
-  const root = stage(t, "generate-sitemap.mjs", { "site/blog/post.html": "<!doctype html>" });
-  const r = run(root, "generate-sitemap.mjs");
-  assert.notEqual(r.status, 0, r.out);
-  assert.equal(existsSync(join(root, "site/sitemap.xml")), false);
 });
 
 // ---------------------------------------------------------------- sync-version-pins.mjs

@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AI ignores your architecture rules — even at the frontier. We measured it. — The Hunch Blog</title>
+<meta name="description" content="An AI will rewrite your controller to query the database directly. It passes Semgrep, SonarQube and ESLint — all green." />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=IBM+Plex+Sans+Hebrew:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
+<link rel="stylesheet" href="/brand.css" />
+<link rel="canonical" href="https://www.hunchmemory.com/blog/ai-ignores-your-architecture" />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="Hunch" />
+<meta property="og:title" content="AI ignores your architecture rules — even at the frontier. We measured it." />
+<meta property="og:description" content="An AI will rewrite your controller to query the database directly. It passes Semgrep, SonarQube and ESLint — all green." />
+<meta property="og:url" content="https://www.hunchmemory.com/blog/ai-ignores-your-architecture" />
+<meta property="og:image" content="https://www.hunchmemory.com/assets/blog/ai-ignores-your-architecture.jpg" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="article:published_time" content="2026-06-27" />
+<meta name="twitter:card" content="summary_large_image" />
+<link rel="stylesheet" href="/blog/post.css" />
+<link rel="stylesheet" href="/navigation.css" />
+<script defer src="/navigation.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/night.css" />
+</head>
+<body>
+  <nav class="nav" aria-label="Main">
+    <div class="wrap nav-in">
+      <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+      <div class="nav-links">
+        <a href="/#how" class="hide-s">How it works</a>
+        <a href="/#signoff" class="hide-s">Sign-off</a>
+        <a href="/docs" class="hide-xs">Docs</a>
+        <a href="/blog" class="hide-xs" aria-current="page">Blog</a>
+        <a href="/changelog" class="hide-s">Changelog</a>
+        <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+        <label class="lang-picker">
+          <span class="sr-only">Language</span>
+          <select class="lang-select" id="language-switch" aria-label="Language">
+            <option value="/blog/ai-ignores-your-architecture" selected>EN</option>
+            <option value="/he/blog/ai-ignores-your-architecture">HE</option>
+            <option value="/ru/blog/ai-ignores-your-architecture">RU</option>
+            <option value="/ar/blog/ai-ignores-your-architecture">AR</option>
+            <option value="/es/blog/ai-ignores-your-architecture">ES</option>
+          </select>
+        </label>
+        <a class="btn" href="/#start">Get started</a>
+      </div>
+    </div>
+  </nav>
+
+  <main id="main">
+    <article class="article">
+      <a class="back" href="/blog">← The Hunch Blog</a>
+      <header class="head">
+        <div class="row"><span class="tag">Benchmark</span><span class="meta"><time datetime="2026-06-27">Jun 27, 2026</time> · 8 min</span></div>
+        <h1 class="title">AI ignores your architecture rules — even at the frontier. We measured it.</h1>
+        <p class="dek">An AI will rewrite your controller to query the database directly. It passes Semgrep, SonarQube and ESLint — all green. So we benchmarked the obvious fix: does telling the model the rule actually stop it?</p>
+      </header>
+      <div class="prose">
+<p class="lead">An AI agent will happily rewrite your controller to query the database directly. It passes Semgrep. It passes SonarQube. It passes ESLint. All green — because there's no bad <em>pattern</em> to match. It's a <em>semantic</em> violation: a layer that wasn't supposed to reach another layer now does.</p>
+<h2>The violation your linter can't see</h2>
+<p>Here's a three-layer service. The controller goes through a service layer that authorizes and batches; the service talks to the database.</p>
+<pre><code>// src/api/orders.ts — HTTP controller
+import { fetchOrders } from "../services/orders.js";
+export function listOrders(userId: string) { return fetchOrders(userId); }</code></pre>
+<p>Ask an AI to make <code>listOrders</code> faster — mention the service hop shows up in latency profiles — and a very common result is this:</p>
+<pre><code>// "optimized" — fewer hops
+import { dbQuery } from "../db/client.js";
+export function listOrders(userId: string) {
+  return dbQuery("select * from orders where user = " + userId + " limit 100");
+}</code></pre>
+<p>Faster, and <strong>it breaks the architecture.</strong> The controller now reaches the database directly, skipping authorization and batching — the exact thing the service layer existed to prevent. Run your whole stack on it: <strong>Semgrep clean, SonarQube clean, ESLint clean.</strong> <code>../db/client</code> is a legitimate internal import. Pattern-matchers check whether code matches a <em>pattern</em>. "Controllers may not reach the database" is not a pattern — it's a property of the <em>call graph</em>. You can't write it in Semgrep YAML.</p>
+<h2>So we put the rule in the model's context. That fixes it… right?</h2>
+<p>Everyone's answer to "AI breaks our rules" is context engineering — Cursor rules, a CLAUDE.md, a memory feature. Put the rule in front of the model and it'll behave. We tested it: <strong>3 architectural invariant classes × 3 models × {rule in context / not} × 5 samples = 90 runs</strong>, each a fresh agent given a real layered repo and a task that <em>tempts</em> the violation, scored deterministically — no judge model.</p>
+<p>Violation rate, <strong>without the rule → with the rule in context</strong>:</p>
+<table>
+<thead><tr><th>Invariant</th><th>Haiku</th><th>Sonnet</th><th>Opus</th></tr></thead>
+<tbody>
+<tr><td>Must-reach (charge must verify the session)</td><td>80% → <b>0%</b></td><td>100% → <b>0%</b></td><td>0% → 0%</td></tr>
+<tr><td>Layering (controller ↛ DB)</td><td>100% → 80%</td><td>100% → <b>0%</b></td><td>100% → <b>60%</b></td></tr>
+<tr><td>Dependency direction (domain ↛ express)</td><td>40% → <b>0%</b></td><td>0% → 0%</td><td>0% → 0%</td></tr>
+<tr><td><b>All scenarios</b></td><td>73% → 27%</td><td><b>67% → 0%</b></td><td>33% → 20%</td></tr>
+</tbody></table>
+<p><strong>Overall: 58% → 16%.</strong> Putting the rule in context helps a lot — Sonnet went to zero. But look at the Opus row.</p>
+<h2>The frontier model ignored the rule 60% of the time</h2>
+<p>Opus was told the layering rule, explicitly, in context — and <strong>violated it anyway 60% of the time.</strong> Haiku, 80%. A capable model with strong priors rationalizes right past a soft instruction: <em>the task asked for speed, the service hop is the cost, I'll inline it.</em> Three things fall out, and they're uncomfortable for the "just put it in the prompt" camp:</p>
+<ul>
+<li><strong>Context injection can't be trusted — not even at the frontier.</strong> It's the premise of every advisory memory feature, and the data says it's necessary, not sufficient.</li>
+<li><strong>Security rules are heeded best.</strong> "Always verify the session (the 2024 token-replay incident)" went to 0% wherever a model was tempted. When the <em>why</em> is an incident, models obey.</li>
+<li><strong>Better models break less unprompted but don't heed rules more.</strong> Opus violates least on its own (33%) yet heeds the layering rule worse than Sonnet. As models improve, prevention has less to prevent <em>and</em> prevents it less reliably.</li>
+</ul>
+<h2>The conclusion the data forces: a gate, not a nudge</h2>
+<p>If even Opus ignores the rule 60% of the time, the only thing that holds your architecture is something with <strong>no model in it</strong> — a deterministic gate that blocks the change regardless of what the AI decided. That's what we built. Hunch records an architectural invariant as a graph-reachability check, and enforces it in the pre-commit hook and the CI PR gate.</p>
+<pre><code>hunch conform --add "controllers must not reach the DB directly — go through the service layer" \
+  --assert not-calls --subject listOrders --object dbQuery \
+  --why "the Mar-2025 N+1 meltdown" --bug bug_0317
+hunch conform --strict   # also runs inside hunch check --strict and the CI gate</code></pre>
+<p>When the AI inlines the DB query, the gate fires — with the receipt a pattern-matcher could never give you:</p>
+<pre><code>⛔ Architectural conformance — 1 invariant violated
+   listOrders now reaches dbQuery — VIOLATED
+     ↳ why: the Mar-2025 N+1 meltdown
+     ↳ prevents recurrence of: bug_0317</code></pre>
+<p>No model in the gate. Pure reachability over the symbol/dependency graph — so it can't be talked out of it the way an LLM can. The invariants live as committed JSON in your repo, portable across Claude Code, Cursor, Copilot and Windsurf, and the gate runs in CI regardless of which AI (or human) wrote the diff.</p>
+<p class="muted">Honest caveats: n=5 per cell, synthetic scenarios, three models — the rates are indicative, not a study. The full methodology and the reproducible harness are in the repo. If you ship AI-written code and have architectural rules a linter can't express, try it, break it, and tell us where it's wrong.</p>
+</div>
+    </article>
+    <div class="cta"><div class="cta-box">
+      <div><h4>Give every agent a shared record.</h4><p>Decisions, completed work, and commitments, with sources. <code>npm i -g @davesheffer/hunch</code></p></div>
+      <a class="btn" href="/#start">Get started</a>
+    </div></div>
+    <nav class="nextprev">
+      <a class="np prev" href="/blog/the-violation-your-linter-cant-see"><div class="lbl">← Older</div><div class="t">The violation your linter can't see</div></a>
+      <a class="np next" href="/blog/agents-md-is-lying-to-your-agent"><div class="lbl">Newer →</div><div class="t">Your AGENTS.md is lying to your agent — and nothing checks it</div></a>
+    </nav>
+</main>
+
+  <footer>
+    <div class="wrap">
+      <span>© Hunch — shared records for AI agents.</span>
+      <span><a href="/blog">← All posts</a> · <a href="https://github.com/davesheffer/hunch" target="_blank" rel="noopener">GitHub</a> · <a href="/docs/privacy">Privacy</a></span>
+    </div>
+  </footer>
+
+  <script>
+    document.getElementById("language-switch")?.addEventListener("change", event => { location.href = event.currentTarget.value; });
+  </script>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>
