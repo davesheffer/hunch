@@ -1,19 +1,19 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.davesheffer/hunch",
-  "description": "Shared records for AI agents: engineering decisions, bug history, rules, and work state through MCP.",
+  "description": "Remembers what your team decided, guides your coding assistants, and can stop changes that break it.",
   "repository": {
     "url": "https://github.com/davesheffer/hunch",
     "source": "github"
   },
   "websiteUrl": "https://www.hunchmemory.com",
-  "version": "2.5.1",
+  "version": "2.5.2",
   "packages": [
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "@davesheffer/hunch",
-      "version": "2.5.1",
+      "version": "2.5.2",
       "runtimeHint": "npx",
       "packageArguments": [
         {

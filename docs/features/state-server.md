@@ -10,7 +10,7 @@ If you only want memory for a code project, you don't need this. See [Team](team
 $ hunch serve init --partition organization:acme --root ./acme --principal support-agent
 token for support-agent (shown once — only its sha256 is stored): …
 $ hunch serve
-hunch 2.5.1 serving nuryel.state/1 on http://127.0.0.1:7474 — organization/acme (1 principal(s))
+hunch 2.5.2 serving nuryel.state/1 on http://127.0.0.1:7474 — organization/acme (1 principal(s))
 Shared state view: http://127.0.0.1:7474/operator
 ```
 
