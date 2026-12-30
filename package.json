@@ -4,7 +4,7 @@
   "mcpName": "io.github.davesheffer/hunch",
   "license": "FSL-1.1-ALv2",
   "author": "Dave Sheffer <dave.sheffer1@gmail.com>",
-  "description": "A shared record for AI agents: decisions, completed work, and commitments, with sources. Git-native engineering memory and a self-hosted state server.",
+  "description": "Remembers what your team decided, guides your coding assistants, and can stop changes that break it. Git-native engineering memory and a self-hosted state server.",
   "homepage": "https://www.hunchmemory.com",
   "repository": {
     "type": "git",

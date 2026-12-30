@@ -1,7 +1,7 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.davesheffer/hunch",
-  "description": "Shared records for AI agents: engineering decisions, bug history, rules, and work state through MCP.",
+  "description": "Remembers what your team decided, guides your coding assistants, and can stop changes that break it.",
   "repository": {
     "url": "https://github.com/davesheffer/hunch",
     "source": "github"
