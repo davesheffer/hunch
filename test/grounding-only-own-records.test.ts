@@ -95,18 +95,24 @@ test("the checkout that holds the files still counts and lists them", (t) => {
   }
 });
 
-/** With next-commit a waiting record leaves the disk of a linked worktree, and the next commit of
- *  its branch brings the file. The block has to match what that commit carries. */
-test("next-commit: a waiting record of this branch stays in the block, another branch's doesn't", (t) => {
+/** With next-commit a waiting record leaves the disk of a linked worktree, and the next commit
+ *  brings the file. The block has to match what that commit carries, also when the branch the
+ *  record was made on was merged and deleted since. */
+for (const gone of [false, true]) test(`next-commit: the block tells the waiting records the next commit carries${gone ? ", its branch deleted" : ""}`, (t) => {
   const { base, env, main, linked, git, open, refresh, docs } = fixture(t, "next-commit");
   const cli = (cwd: string, ...args: string[]) => spawnSync(process.execPath, [...hunchCliArgs(), ...args], { cwd, env, encoding: "utf8" });
-  installPreCommitHook(main, [process.execPath, ...hunchCliArgs()].map((a) => (a.startsWith("--") ? a : `"${a.replace(/\\/g, "/")}"`)).join(" "));
+  const branch = gone ? "next" : "side";
+  if (gone) git(linked, "commit", "-q", "--allow-empty", "-m", "work on side");
   open(linked, (s) => {
-    s.json.put("constraints", mkConstraint({ id: "con_ofside111", statement: "SIDE_RULE", severity: "warning", status: "draft" }));
+    s.json.put("constraints", mkConstraint({ id: "con_ofside111", statement: "SIDE_RULE", severity: "warning", status: "draft", scope: ["a.ts"] }));
     flushCapture(s, hunchPaths(linked).hunch, false, "hunch: capture");
   });
   cli(linked, "workspaces", "snapshot", "--quiet"); // what the post-checkout hook runs
   assert.ok(!existsSync(join(linked, ".hunch", "constraints", "con_ofside111.json")), "the record waits outside the checkout");
+  if (gone) {
+    git(linked, "checkout", "-q", "-b", "next");
+    git(linked, "branch", "-q", "-D", "side");
+  }
 
   refresh(linked);
   for (const [i, text] of docs(linked).entries()) {
@@ -115,13 +121,15 @@ test("next-commit: a waiting record of this branch stays in the block, another b
     assert.doesNotMatch(text, /WAITING_RULE/, GROUNDING_DOC_PATHS[i]);
   }
 
-  writeFileSync(join(linked, "a.ts"), "export const a = 2;\n");
+  installPreCommitHook(main, [process.execPath, ...hunchCliArgs()].map((a) => (a.startsWith("--") ? a : `"${a.replace(/\\/g, "/")}"`)).join(" "));
+  writeFileSync(join(linked, "b.ts"), "export const b = 2;\n");
   git(linked, "add", "-u");
+  git(linked, "add", "b.ts");
   git(linked, "commit", "-q", "-m", "work");
   const carried = git(linked, "show", "--name-only", "--format=", "HEAD").split("\n");
   assert.ok(carried.includes(".hunch/constraints/con_ofside111.json") && carried.includes("CLAUDE.md"), carried.join(" "));
   const clone = join(base, "clone");
-  git(base, "clone", "-q", "-b", "side", main, clone);
+  git(base, "clone", "-q", "-b", branch, main, clone);
   const check = cli(clone, "grounding");
   assert.equal(check.status, 0, `${check.stdout}${check.stderr}`);
 });

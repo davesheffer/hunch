@@ -50,10 +50,9 @@ import { lockIsTaken, takeCaptureWrites, writeFileAtomic } from "../core/io.js";
 import { refreshCommittableGrounding } from "./providers.js";
 import { suggestCommitStyle } from "./commitStyle.js";
 import { hunchPaths } from "../core/paths.js";
-import { branchTip, gitDirs, headOf } from "../extractors/headfile.js";
-import { aboutAny, keptHere, recordFiles } from "../extractors/keptHere.js";
-import { DETACHED, unmergedTag } from "../extractors/landing.js";
-import { currentSha } from "../extractors/rewrites.js";
+import { gitDirs, headOf } from "../extractors/headfile.js";
+import { aboutAny, goesNext, keptHere, recordFiles } from "../extractors/keptHere.js";
+import { unmergedTag } from "../extractors/landing.js";
 import { JsonStore } from "../store/jsonStore.js";
 import { KeptRecords, type KeptEntry } from "../store/keptRecords.js";
 import { pinSharedRemote, sharedRemoteFor } from "./sharedRoute.js";
@@ -516,19 +515,13 @@ function ridesAlong(publicHunchDir: string, env: NodeJS.ProcessEnv, paths: reado
     !!foldGit(publicHunchDir, env, ["--literal-pathspecs", "log", "-1", `--since=${Math.floor(made.made / 1000) - 60}`, "--diff-filter=D", "--no-renames", "--format=%H", "HEAD", "--", path])?.toString("utf8").trim();
   const rides = (path: string): boolean => {
     const said = SAID.has(path.split("/")[0]!);
-    let rec: { commit?: unknown; provenance?: { evidence?: unknown } } = {};
+    let rec: { commit?: unknown } = {};
     try { rec = JSON.parse(text.get(path)!) as typeof rec; } catch { return true; }
     const made = kept?.read(path);
-    if (path.startsWith("decisions/") && typeof rec.commit === "string") {
-      const evidence = Array.isArray(rec.provenance?.evidence) ? rec.provenance.evidence.filter((e): e is string => typeof e === "string") : [];
-      const branch = evidence.find((e) => e.startsWith("branch:"))?.slice(7) ?? (evidence.includes(`unmerged:${DETACHED}`) ? "" : made?.branch);
-      if (branch === undefined || (branch && branch === head.branch)) return true;
-      return commitRepairStatus(currentSha(root, rec.commit), "HEAD", root, { probeMissing: false }) !== "orphaned";
-    }
-    if (!said || !made || made.branch === head.branch || tracked()?.has(path)) return true;
-    if (!made.branch) return has(made.at);
-    const tip = branchTip(root, made.branch);
-    if (!tip || (tip !== made.at && has(tip))) return true;
+    const ofACommit = path.startsWith("decisions/") && typeof rec.commit === "string";
+    if (!ofACommit && (!said || !made || tracked()?.has(path))) return true;
+    const goes = goesNext(root, head, path, text.get(path)!, made);
+    if (goes !== null || !made) return goes ?? true;
     return aboutAny(recordFiles(rec as Parameters<typeof recordFiles>[0]), staged()) || (onlyDefault(root, made.branch) && has(made.at) && reviewed()) || wasHere(path, made);
   };
   const go = new Set(paths.filter(rides));
