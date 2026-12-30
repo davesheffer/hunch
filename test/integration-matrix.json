@@ -424,6 +424,14 @@
         }
       ]
     },
+    "wiki->store": {
+      "tests": [
+        {
+          "file": "test/grounding-only-own-records.test.ts",
+          "title": "the design document, the ADRs and the wiki leave out"
+        }
+      ]
+    },
     "synthesis->integrations": {
       "tests": [
         {
