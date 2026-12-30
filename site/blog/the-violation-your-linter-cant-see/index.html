@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>The violation your linter can't see — The Hunch Blog</title>
+<meta name="description" content="Semgrep, SonarQube and ESLint match patterns. The most expensive AI mistakes aren't patterns — they're properties of the call graph. Here's the structural gap, and why no amount of YAML closes it." />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=IBM+Plex+Sans+Hebrew:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
+<link rel="stylesheet" href="/brand.css" />
+<link rel="canonical" href="https://www.hunchmemory.com/blog/the-violation-your-linter-cant-see" />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="Hunch" />
+<meta property="og:title" content="The violation your linter can't see" />
+<meta property="og:description" content="Semgrep, SonarQube and ESLint match patterns. The most expensive AI mistakes aren't patterns — they're properties of the call graph. Here's the structural gap, and why no amount of YAML closes it." />
+<meta property="og:url" content="https://www.hunchmemory.com/blog/the-violation-your-linter-cant-see" />
+<meta property="og:image" content="https://www.hunchmemory.com/assets/blog/the-violation-your-linter-cant-see.jpg" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="article:published_time" content="2026-06-24" />
+<meta name="twitter:card" content="summary_large_image" />
+<link rel="stylesheet" href="/blog/post.css" />
+<link rel="stylesheet" href="/navigation.css" />
+<script defer src="/navigation.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/night.css" />
+</head>
+<body>
+  <nav class="nav" aria-label="Main">
+    <div class="wrap nav-in">
+      <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+      <div class="nav-links">
+        <a href="/#how" class="hide-s">How it works</a>
+        <a href="/#signoff" class="hide-s">Sign-off</a>
+        <a href="/docs" class="hide-xs">Docs</a>
+        <a href="/blog" class="hide-xs" aria-current="page">Blog</a>
+        <a href="/changelog" class="hide-s">Changelog</a>
+        <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+        <label class="lang-picker">
+          <span class="sr-only">Language</span>
+          <select class="lang-select" id="language-switch" aria-label="Language">
+            <option value="/blog/the-violation-your-linter-cant-see" selected>EN</option>
+            <option value="/he/blog/the-violation-your-linter-cant-see">HE</option>
+            <option value="/ru/blog/the-violation-your-linter-cant-see">RU</option>
+            <option value="/ar/blog/the-violation-your-linter-cant-see">AR</option>
+            <option value="/es/blog/the-violation-your-linter-cant-see">ES</option>
+          </select>
+        </label>
+        <a class="btn" href="/#start">Get started</a>
+      </div>
+    </div>
+  </nav>
+
+  <main id="main">
+    <article class="article">
+      <a class="back" href="/blog">← The Hunch Blog</a>
+      <header class="head">
+        <div class="row"><span class="tag">Deep dive</span><span class="meta"><time datetime="2026-06-24">Jun 24, 2026</time> · 6 min</span></div>
+        <h1 class="title">The violation your linter can't see</h1>
+        <p class="dek">Semgrep, SonarQube and ESLint match patterns. The most expensive AI mistakes aren't patterns — they're properties of the call graph. Here's the structural gap, and why no amount of YAML closes it.</p>
+      </header>
+      <div class="prose">
+<p class="lead">A SAST tool answers one question very well: does this code <em>contain</em> a known-bad shape? An <code>md5(</code>, a string built into a SQL query, a hardcoded secret. That's pattern matching — fast, deterministic, and exactly the wrong tool for architecture.</p>
+<h2>Patterns vs. properties</h2>
+<p>Architectural rules aren't shapes in a file. They're <em>relationships across files</em>:</p>
+<ul>
+<li>"Controllers may not reach the database directly." — a fact about the <strong>call graph</strong>.</li>
+<li>"The domain layer must not import the web framework." — a fact about the <strong>import graph</strong>.</li>
+<li>"<code>charge()</code> must always reach <code>verifySession()</code>." — a fact about <strong>reachability</strong>.</li>
+<li>"Service A may only call Service B through the event bus." — a fact about <strong>which path connects two nodes</strong>.</li>
+</ul>
+<p>None of these is expressible as a line-level pattern. You can grep for <code>import express</code> — but you can't grep for "this module, which is in the domain layer, transitively reaches the HTTP framework." The first is a string; the second requires a model of the system.</p>
+<h2>Why "just write a custom rule" doesn't save you</h2>
+<p>Semgrep lets you write custom rules, and they're good — for patterns. The moment the rule needs to know <em>where a symbol sits in the architecture</em> and <em>what it can reach</em>, you're outside what a pattern engine can express. SonarQube's custom rules need a Java plugin and an AST walk; even then there's no notion of "the architecture" — just the file under the cursor. The tools are structurally local. Architecture is global.</p>
+<h2>And AI makes this the main event</h2>
+<p>When humans wrote code slowly, architectural drift was slow too — caught in review, by people who held the system in their heads. AI generates thousands of lines a session, from a local context window that doesn't hold your layering. The violations it ships are overwhelmingly the <em>semantic</em> kind: a shortcut that's locally reasonable and globally wrong, with no bad pattern to flag. Your linter is green while your architecture erodes.</p>
+<p>The fix isn't a better pattern. It's a different primitive: compile the rule into a <strong>reachability check over the graph your tools already build</strong>, and enforce it deterministically. That's <a href="/blog/architectural-conformance-explained">architectural conformance</a> — and it's the one class of AI mistake the incumbents structurally can't reach.</p>
+</div>
+    </article>
+    <div class="cta"><div class="cta-box">
+      <div><h4>Give every agent a shared record.</h4><p>Decisions, completed work, and commitments, with sources. <code>npm i -g @davesheffer/hunch</code></p></div>
+      <a class="btn" href="/#start">Get started</a>
+    </div></div>
+    <nav class="nextprev">
+      <a class="np prev" href="/blog/just-put-it-in-the-prompt"><div class="lbl">← Older</div><div class="t">“Just put it in the prompt” doesn't hold</div></a>
+      <a class="np next" href="/blog/ai-ignores-your-architecture"><div class="lbl">Newer →</div><div class="t">AI ignores your architecture rules — even at the frontier. We measured it.</div></a>
+    </nav>
+</main>
+
+  <footer>
+    <div class="wrap">
+      <span>© Hunch — shared records for AI agents.</span>
+      <span><a href="/blog">← All posts</a> · <a href="https://github.com/davesheffer/hunch" target="_blank" rel="noopener">GitHub</a> · <a href="/docs/privacy">Privacy</a></span>
+    </div>
+  </footer>
+
+  <script>
+    document.getElementById("language-switch")?.addEventListener("change", event => { location.href = event.currentTarget.value; });
+  </script>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>

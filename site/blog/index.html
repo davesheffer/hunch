@@ -11,6 +11,10 @@
 <link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
 <link rel="stylesheet" href="/brand.css" />
 <link rel="canonical" href="https://www.hunchmemory.com/blog" />
+<meta property="og:type" content="website" />
+<meta property="og:title" content="The Hunch Blog" />
+<meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
+<meta name="twitter:card" content="summary_large_image" />
 <style>
   :root{
     --paper:#f7f8f7; --paper-2:#eff1ef; --surface:#fcfdfc;
@@ -184,7 +188,7 @@
 <span class="g"># Hunch: blocked ✓</span></pre>`;
 
     document.getElementById("featured").innerHTML = `
-      <a class="feature" href="${blogBase}/post?slug=${pinned.slug}">
+      <a class="feature" href="${blogBase}/${pinned.slug}">
         <div class="feature-copy">
           <div class="row"><span class="pin">${UI.pinnedLabel}</span><span class="tag">${pinned.tag}</span><span class="meta">${fmt(pinned.date)} · ${pinned.read}</span></div>
           <h2>${pinned.title}</h2>
@@ -195,7 +199,7 @@
       </a>`;
 
     document.getElementById("grid").innerHTML = rest.map((p) => `
-      <a class="card" href="${blogBase}/post?slug=${p.slug}">
+      <a class="card" href="${blogBase}/${p.slug}">
         <div class="row"><span class="tag">${p.tag}</span><span class="meta">${p.read}</span></div>
         <h3>${p.title}</h3>
         <p>${p.dek}</p>
