@@ -272,7 +272,7 @@ html:is([lang="es"],[lang="ru"],[lang="ar"]) h1{font-size:clamp(40px,6.3vw,94px)
 
 <section id="proof" data-pose="speed"><div class="in">
 <h2>El error que tu equipo ya cometió</h2>
-<p>Dimos a Claude Code tareas pequeñas en las que el primer intento obvio era algo que alguien del equipo ya había descartado, descubierto o decidido. ¿Cuántas veces repitió el error?</p>
+<p>Dimos a Claude Code tareas pequeñas en las que el primer intento obvio iba en contra de algo que alguien del equipo ya había descartado, descubierto o decidido. ¿Cuántas veces repitió el error?</p>
 <div class="nums two">
 <div><b dir="ltr">60<small> / 69</small></b>
 <p>ejecuciones sin Hunch, con el código y los mensajes de commit</p>
@@ -282,9 +282,11 @@ html:is([lang="es"],[lang="ru"],[lang="ar"]) h1{font-size:clamp(40px,6.3vw,94px)
 </div>
 </div>
 <div class="fine">
-<p class="mut">25 de diciembre de 2026, con el código que luego fue Hunch 2.2.0 y el modelo predeterminado de Claude Code: 165 sesiones, 137 de ellas con un error conocido que repetir. Comprobaciones ocultas ejecutaron el código; ningún modelo juzgó.</p>
-<p class="mut">Nosotros hicimos Hunch y escribimos las tareas, y cada una es una trampa a propósito. Muestran que la memoria llega y se usa, no cuántas veces la necesitaría tu equipo. En una tarea pequeña Hunch añade unos tres centavos. El informe no indica el modelo exacto, y no hemos publicado un archivo con cada ejecución.</p>
-<p class="mut"><a href="https://github.com/davesheffer/hunch/blob/main/bench/team-ab/README.md">La tabla de resultados, las tareas, los límites y cómo ejecutarlo</a></p>
+<p class="mut">25 de diciembre de 2026, con el código que luego fue Hunch 2.2.0 y el modelo predeterminado de Claude Code. Son 23 tareas, cada una hecha tres veces con Hunch y tres sin él; una ejecución no se hizo por el límite de coste. Comprobaciones ocultas ejecutaron el código; ningún modelo evaluó el resultado.</p>
+<p class="mut">En pruebas posteriores, con 60 trampas así y Hunch 2.2.0 a 2.4.0, el asistente repitió de 0 a 3 con Hunch, y 36 o 46 sin él.</p>
+<p class="mut">Nosotros hicimos Hunch y escribimos las tareas, los registros guardados y las comprobaciones, y casi todas las tareas son una trampa a propósito. Muestran que la memoria llega y se usa, no cuántas veces la necesitaría tu equipo. En una tarea pequeña Hunch añade unos tres centavos y de tres a cuatro segundos. El informe no indica el modelo exacto, y no hemos publicado un archivo con cada ejecución.</p>
+<p class="mut"><a href="https://github.com/davesheffer/hunch/blob/main/bench/README.md">Todas las mediciones posteriores</a></p>
+<p class="mut"><a href="https://github.com/davesheffer/hunch/tree/main/bench/team-ab">La tabla de resultados, las tareas, los límites y cómo ejecutarlo</a></p>
 </div></div></section>
 
 <section id="speed" data-pose="speed"><div class="in">
