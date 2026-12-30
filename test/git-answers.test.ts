@@ -2,7 +2,7 @@ import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import childProcess, { execFileSync } from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
-import { mkdtempSync, mkdirSync, readdirSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cleanupDir } from "./fixtures.js";
@@ -119,6 +119,41 @@ test("git answers: a link into another repository is asked about that repository
   assert.equal(branch(), "main");
   git(inner, "switch", "-q", "-c", "work");
   assert.equal(branch(), "work");
+});
+
+test("told decisions: a merge that lands while they are told leaves no answer about the commit before it", (t) => {
+  const root = repo(t);
+  writeFileSync(join(root, ".git", "info", "exclude"), ".hunch-cache/\n");
+  git(root, "switch", "-q", "-c", "feature");
+  writeFileSync(join(root, "b.txt"), "work\n");
+  git(root, "add", "."); git(root, "commit", "-q", "-m", "work");
+  const work = git(root, "rev-parse", "HEAD");
+  // The record is on this branch already, its code isn't.
+  git(root, "switch", "-q", "main"); git(root, "switch", "-q", "-c", "other");
+  mkdirSync(join(root, ".hunch", "decisions"), { recursive: true });
+  writeFileSync(join(root, ".hunch", "decisions", "dec_0000000001.json"), "{}");
+  git(root, "add", ".hunch"); git(root, "commit", "-q", "-m", "record");
+  const record = DecisionSchema.parse({
+    id: "dec_0000000001", title: "Work", status: "accepted", decision: "x", date: "2026-12-01T00:00:00.000Z", commit: work, related_files: ["b.txt"],
+    provenance: { source: "human_confirmed", confidence: 1, evidence: [`commit:${work}`, "unmerged:feature"] },
+  });
+  const told = (d: Decision): Decision => toldDecisions([d], root, () => true)[0]!;
+  settle();
+  const before = told(record);
+  assert.notDeepEqual(before, record, "told as another branch's work");
+  let merged = false;
+  const merging = { ...record };
+  Object.defineProperty(merging, "commit", { enumerable: true, get: () => {
+    if (!merged) { merged = true; git(root, "merge", "-q", "--squash", "feature"); git(root, "commit", "-q", "-m", "squash"); }
+    return work;
+  } });
+  told(merging);
+  assert.ok(merged);
+  settle();
+  assert.deepEqual(told(record), record, "its work is here now");
+  const kept = JSON.parse(readFileSync(join(root, ".hunch-cache", "arrived.json"), "utf8")) as { head: string; here: Record<string, boolean> };
+  assert.equal(kept.head, git(root, "rev-parse", "HEAD"));
+  assert.deepEqual(Object.values(kept.here), [true]);
 });
 
 /** Pairs of records about one change whose commits are gone, as a squash merge leaves them. */

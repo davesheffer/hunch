@@ -42,14 +42,14 @@ test("delivery reachability: verdicts are memoized across delivery builds and fo
     assert.deepEqual(first, ["reachable", "reachable", "unreachable", "unreachable"]);
     assert.ok(afterFirst - before > commits.length, "first build probes git per commit");
 
-    // Nothing changed for a second delivery build: the default ref, its tip and every
-    // ancestry verdict stand, while the missing object is re-probed.
+    // Nothing changed for a second delivery build: main, its tip and every ancestry verdict
+    // stand, while what was not there (origin/HEAD, the missing object) is asked about again.
     const second = commits.map(localCommitReachability(root));
     assert.deepEqual(second, first);
-    assert.equal(commitReachabilityProbeCount() - afterFirst, 1);
+    assert.equal(commitReachabilityProbeCount() - afterFirst, 1 + 1);
     const afterSecond = commitReachabilityProbeCount();
     assert.equal(localCommitReachability(root)("deadbeefdeadbeef"), "unreachable");
-    assert.equal(commitReachabilityProbeCount() - afterSecond, 1, "missing sha is never memoized");
+    assert.equal(commitReachabilityProbeCount() - afterSecond, 1 + 1, "missing sha is never memoized");
 
     // The tip moves: the feature commit becomes reachable and a new commit is judged fresh.
     git(root, "merge", "-q", "--no-ff", "-m", "merge feature", "feature");
@@ -224,7 +224,7 @@ test("delivery reachability: a primed batch gives per-commit verdicts in a const
     // Batched ancestry verdicts feed the process memo exactly as per-commit ones do.
     const beforeMemo = commitReachabilityProbeCount();
     assert.deepEqual([c1, f1, s1].map(localCommitReachability(root)), ["reachable", "unreachable", "unreachable"]);
-    assert.equal(commitReachabilityProbeCount() - beforeMemo, 2, "only s1, never primed under this memo, is probed");
+    assert.equal(commitReachabilityProbeCount() - beforeMemo, 1 + 2, "only s1, never primed under this memo, is probed");
   } finally {
     resetCommitReachabilityMemo();
     cleanupDir(root);

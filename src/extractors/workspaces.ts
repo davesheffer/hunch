@@ -47,13 +47,13 @@ function env(): NodeJS.ProcessEnv {
   return { ...foreignRepoEnv(process.env), GIT_OPTIONAL_LOCKS: "0" };
 }
 
-/** Times Git could not answer, as against answering "no" (exit 1). */
+/** Times Git gave no answer: there is no such ref, or it could not say. */
 let unanswered = 0;
 function run(cwd: string, args: string[], timeout = 10_000): string | null {
   try {
     return execFileSync("git", args, { cwd, encoding: "utf8", maxBuffer: MAX_OUTPUT, env: env(), timeout, stdio: ["ignore", "pipe", "ignore"] });
-  } catch (e) {
-    if ((e as { status?: unknown }).status !== 1) unanswered++;
+  } catch {
+    unanswered++;
     return null;
   }
 }
@@ -422,7 +422,8 @@ export function resolveDefaultBranch(root: string): { name: string; ref: string;
   return whileGitStands(root, () => askedOnce(root, ["default branch"], () => {
     const before = unanswered;
     found = defaultBranch(mainWorktreeRoot(root));
-    // A question that failed made it take the next candidate: right for now, not to be kept.
+    // Without an answer it took the next candidate: right for now, not to be kept. A ref file
+    // locked for a moment looks like one that is not there.
     return found && unanswered === before ? found : undefined;
   })) ?? found;
 }
