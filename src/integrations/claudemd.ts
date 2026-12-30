@@ -8,6 +8,7 @@ import { writeFileAtomic, sameBytesRewriteIsNoop } from "../core/io.js";
 import { lineEolAt, withEol } from "../core/eol.js";
 import { basename, join, dirname, isAbsolute, relative, resolve } from "node:path";
 import type { HunchStore } from "../store/hunchStore.js";
+import { committedRecords } from "../store/committedRecords.js";
 import { wikiSummary } from "../wiki/wiki.js";
 import { PolicyRepository } from "../constitution/repository.js";
 import { renderCountsMatch, parseGroundingCounts, groundingTemplate, groundingVariant, GROUNDING_VARIANT_LEAN } from "../core/groundingLag.js";
@@ -129,14 +130,6 @@ export function withGroundingRenderMemo<T>(store: HunchStore, fn: () => T): T {
  *  reach that memory. */
 export function memoryKeptElsewhere(root: string): boolean {
   return existsSync(join(root, ".hunch", "team.json")) || memoryPolicy(readConfig(hunchPaths(root))).home === "overlay";
-}
-
-/** The records the committed block may tell: those with a file in this checkout, and with next-commit
- *  also those the next commit of this branch brings the file of. What another worktree recorded and
- *  never committed is neither (#783). */
-export function committedRecords(store: HunchStore, root: string | undefined): <K extends EntityKind>(kind: K) => EntityFor[K][] {
-  const waiting = !!root && readAutoCommitPolicy(hunchPaths(root).hunch).kind === "next-commit";
-  return (kind) => store.json.loadFiles(kind, waiting);
 }
 
 function renderSectionFresh(store: HunchStore, root: string | undefined, variant: "lean" | "full", carry?: GroundingCarry): string {

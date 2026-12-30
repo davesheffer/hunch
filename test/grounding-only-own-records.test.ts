@@ -1,10 +1,10 @@
-/** The instruction files are committed, so their block holds only records that have a file in this
+/** The instruction files and the exported documents are committed, so they hold only records that have a file in this
  *  checkout. Copies Hunch keeps in Git's folder for the clone's other worktrees are still told to
  *  assistants, but never written there (#783). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { cleanupDir, isolatedCliEnv, tempDir } from "./fixtures.js";
 import { hunchCliArgs } from "./cli-invocation.js";
@@ -15,7 +15,7 @@ import { renderHunchSection } from "../src/integrations/claudemd.js";
 import { GROUNDING_DOC_PATHS } from "../src/integrations/providers.js";
 import { installPreCommitHook } from "../src/integrations/hooks.js";
 import { flushCapture } from "../src/integrations/sync.js";
-import type { Decision, Finding } from "../src/core/types.js";
+import type { Component, Decision, Finding } from "../src/core/types.js";
 
 const finding = (id: string): Finding => ({
   id, title: `${id} title`, observation: "o", evidence: ["a.ts:1"], affected_files: ["a.ts"], severity: "medium", triage: "open",
@@ -132,4 +132,33 @@ for (const gone of [false, true]) test(`next-commit: the block tells the waiting
   git(base, "clone", "-q", "-b", branch, main, clone);
   const check = cli(clone, "grounding");
   assert.equal(check.status, 0, `${check.stdout}${check.stderr}`);
+});
+
+test("the design document, the ADRs and the wiki leave out another worktree's uncommitted records too", (t) => {
+  const { env, main, linked, open } = fixture(t);
+  const cli = (...args: string[]): string => {
+    const r = spawnSync(process.execPath, [...hunchCliArgs(), ...args], { cwd: linked, env, encoding: "utf8" });
+    assert.equal(r.status, 0, `${args.join(" ")}: ${r.stdout}${r.stderr}`);
+    return r.stdout;
+  };
+  open(main, (s) => s.json.put("constraints", mkConstraint({ id: "con_waiting22", statement: "WAITING_EVERYWHERE", severity: "blocking", scope: ["**"] })));
+  open(linked, (s) => {
+    s.json.ensureDirs();
+    s.json.put("components", { id: "cmp_own1111111", name: "Own part", kind: "module", paths: ["a.ts"], status: "active", responsibility: "r", created_at: "2026-01-01T00:00:00.000Z", updated_at: "2026-01-01T00:00:00.000Z", provenance: { source: "human_confirmed", confidence: 1, evidence: [] } } as unknown as Component);
+    s.json.put("decisions", { ...decision("dec_ownown1111"), title: "OWN_DECISION", related_components: ["cmp_own1111111"] });
+    assert.ok(s.json.loadAll("decisions").some((d) => d.id === "dec_waiting11"), "the store does tell this checkout about it");
+  });
+  const files = (dir: string): string => readdirSync(join(linked, dir), { recursive: true, withFileTypes: true })
+    .filter((f) => f.isFile()).map((f) => readFileSync(join(f.parentPath, f.name), "utf8")).join("\n");
+
+  cli("export-hld", "docs/design.md");
+  cli("export-adr", "docs/adr");
+  cli("wiki", "--no-llm");
+  const made = { "design document": readFileSync(join(linked, "docs/design.md"), "utf8"), ADRs: files("docs/adr"), wiki: files("wiki") };
+  for (const [what, text] of Object.entries(made)) assert.match(text, /OWN_DECISION/, what);
+  const told = Object.entries(made).filter(([, text]) => /waiting11|waiting22|WAITING_/.test(text)).map(([what]) => what);
+  assert.deepEqual(told, [], "these tell a record that has no file here");
+  cli("export-hld", "docs/design.md", "--check");
+  cli("wiki", "--check");
+  assert.doesNotMatch(spawnSync(process.execPath, [...hunchCliArgs(), "drift"], { cwd: linked, env, encoding: "utf8" }).stdout, /madr-|hld-stale|wiki-stale/);
 });

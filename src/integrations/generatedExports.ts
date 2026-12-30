@@ -6,25 +6,30 @@ import { approvalState, type ExportState, exportState, exportTitle, HLD_MARKER_P
 import { writeFileAtomic } from "../core/io.js";
 import { readLocks } from "../core/locks.js";
 import { foreignRepoEnv } from "../extractors/git.js";
+import { committedRecords } from "../store/committedRecords.js";
 import type { HunchStore } from "../store/hunchStore.js";
 import { refreshMadrCorpus } from "./madrManifest.js";
 
-/** The standard design document as the PUBLIC records make it: it is committed, so overlay records never reach it. */
-export const renderPublicHld = (store: HunchStore, root: string): string => renderHld({
-  title: exportTitle(root),
-  approval: (d) => approvalState(root, d),
-  components: store.json.loadAll("components"),
-  edges: store.json.loadAll("edges"),
-  decisions: store.json.loadAll("decisions"),
-  constraints: store.json.loadAll("constraints"),
-  drafts: listDrafts(root),
-});
+/** The standard design document as the PUBLIC records make it: it is committed, so overlay records and
+ *  those of another worktree never reach it. */
+export function renderPublicHld(store: HunchStore, root: string): string {
+  const records = committedRecords(store, root);
+  return renderHld({
+    title: exportTitle(root),
+    approval: (d) => approvalState(root, d),
+    components: records("components"),
+    edges: records("edges"),
+    decisions: records("decisions"),
+    constraints: records("constraints"),
+    drafts: listDrafts(root),
+  });
+}
 
 /** After records left the public store: write those documents again without them. `kept` are the ones
  *  a person edited or locked, which may still tell what moved. */
 export function refreshExportsAfterMove(store: HunchStore, root: string): { changed: string[]; kept: string[] } {
   const changed: string[] = [], kept: string[] = [];
-  const adr = refreshMadrCorpus(store.json.loadAll("decisions"), root, new Date().toISOString());
+  const adr = refreshMadrCorpus(committedRecords(store, root)("decisions"), root, new Date().toISOString());
   if (adr && (adr.written || adr.removed)) changed.push(`${adr.dir}/`);
   if (adr) kept.push(...adr.skippedEdited.map((name) => `${adr.dir}/${name}`));
   const hld = refreshHlds(store, root);

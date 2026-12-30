@@ -29,6 +29,7 @@ import { sharedRemoteFor } from "../integrations/sharedRoute.js";
 import { pendingSignoffs } from "../integrations/signoffSession.js";
 import { flushMemoryHomes, inNextCommitMode, type MemoryHome } from "../integrations/sync.js";
 import { ELSEWHERE, memoryElsewhere } from "../integrations/team.js";
+import { committedRecords } from "../store/committedRecords.js";
 import type { HunchStore } from "../store/hunchStore.js";
 import { markCaptured, missedCommits } from "../synthesis/catchup.js";
 import { syncCommit } from "../synthesis/synthesize.js";
@@ -129,7 +130,7 @@ export async function putInOrder(store: HunchStore, root: string, { pulled, why 
     // The person asked for order, so a document left as it was until now is written too.
     const refreshed = refreshExistingGrounding(root, store, { asked: "text" });
     if (refreshed.length) did.push(`Updated ${refreshed.join(", ")}${inNextCommitMode(paths.hunch) ? " for you to commit" : ""}`);
-    const adr = refreshMadrCorpus(store.json.loadAll("decisions"), root, new Date().toISOString());
+    const adr = refreshMadrCorpus(committedRecords(store, root)("decisions"), root, new Date().toISOString());
     if (adr && (adr.written || adr.removed)) did.push(`Updated the decision documents in ${adr.dir}/`);
     const hld = store.graphMissing() ? [] : refreshHlds(store, root).changed;
     if (hld.length) did.push(`Updated ${hld.join(", ")}`);
