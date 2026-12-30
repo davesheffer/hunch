@@ -977,3 +977,23 @@ jobs:
           path: npm-publication-receipt.json
           if-no-files-found: error
           retention-days: 30
+
+      # Last on purpose: npm already serves this version, so a failure here turns
+      # the release red without losing it. Re-running the job is safe: the npm step
+      # above finds the version and does not publish again, and --skip-existing
+      # accepts an identical listing. The registry logs in with this job's OIDC
+      # identity, so the publisher is pinned by digest and nothing is stored.
+      - name: List the same version in the official MCP registry
+        if: ${{ !contains(github.ref_name, '-') }} # never a prerelease
+        timeout-minutes: 10
+        shell: bash
+        env:
+          MCP_PUBLISHER_VERSION: v1.8.61
+          MCP_PUBLISHER_SHA256: 039c203f359a4546175ff29586e998707c988c74d8dc50e632259abf8dd82be5
+        run: |
+          curl -fsSL --retry 3 -o mcp-publisher.tar.gz "https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}/mcp-publisher_linux_amd64.tar.gz"
+          echo "${MCP_PUBLISHER_SHA256}  mcp-publisher.tar.gz" | sha256sum --check --strict
+          tar -xzf mcp-publisher.tar.gz mcp-publisher
+          tar -xzf release-candidate/package.tgz --strip-components=1 package/server.json
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish --skip-existing server.json
