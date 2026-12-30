@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, readFileSync, readdirSync, symlinkSync, utimesS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cleanupDir } from "./fixtures.js";
-import { askedOnce, whileGitStands } from "../src/extractors/gitAnswers.js";
+import { askedOnce, whileGitStands, refIsAbsent } from "../src/extractors/gitAnswers.js";
 import { toldDecisions } from "../src/extractors/landing.js";
 import { resolveDefaultBranch } from "../src/extractors/workspaces.js";
 import { localCommitReachability } from "../src/core/delivery.js";
@@ -154,6 +154,21 @@ test("told decisions: a merge that lands while they are told leaves no answer ab
   const kept = JSON.parse(readFileSync(join(root, ".hunch-cache", "arrived.json"), "utf8")) as { head: string; here: Record<string, boolean> };
   assert.equal(kept.head, git(root, "rev-parse", "HEAD"));
   assert.deepEqual(Object.values(kept.here), [true]);
+});
+
+test("a ref is absent only when neither its file nor the packed list has it", (t) => {
+  const root = repo(t);
+  const absent = (ref: string): boolean => refIsAbsent(root, ref);
+  assert.equal(absent("refs/remotes/origin/HEAD"), true);
+  assert.equal(absent("refs/heads/main"), false, "a file of its own");
+  git(root, "pack-refs", "--all");
+  assert.equal(absent("refs/heads/main"), false, "packed");
+  assert.equal(absent("refs/heads/mai"), true);
+  assert.equal(absent("HEAD"), false, "not a full name: can't tell");
+  // What a file locked for a moment looks like: it is there, and Git can't use it.
+  mkdirSync(join(root, ".git", "refs", "remotes", "origin"), { recursive: true });
+  writeFileSync(join(root, ".git", "refs", "remotes", "origin", "HEAD"), "");
+  assert.equal(absent("refs/remotes/origin/HEAD"), false);
 });
 
 /** Pairs of records about one change whose commits are gone, as a squash merge leaves them. */

@@ -6,7 +6,7 @@
  * Keeping that boundary explicit makes delivery receipts truthful: callers
  * receipt only `delivered`, never every record returned by retrieval.
  */
-import { askedOnce, forgetAnswers, whileGitStands } from "../extractors/gitAnswers.js";
+import { askedOnce, forgetAnswers, refIsAbsent, whileGitStands } from "../extractors/gitAnswers.js";
 import { replacedNote } from "./standing.js";
 import { isKorean, isUnspaced, koreanStem, unspacedWords } from "./unspaced.js";
 import { hebrewStem } from "./hebrew.js";
@@ -581,12 +581,12 @@ function componentResolves(id: string, target: string, options: DeliveryOptions)
 let gitProbeCount = 0;
 
 interface Probe { available: boolean; status: number | null; stdout: string }
-/** A probe whose answer stands as long as the repository is the same. Only a yes is kept:
- *  a ref file locked for a moment looks like a no, and a fetch can bring in a missing commit without
- *  a trace. */
+/** A probe whose answer stands as long as the repository is the same. A no is kept only
+ *  about a ref that isn't there: a locked ref file looks like a no too, and a fetch can bring in a
+ *  missing commit without a trace. */
 function keptProbe(root: string, args: string[], input?: string): Probe {
   let failed: Probe | undefined;
-  return whileGitStands(root, () => askedOnce(root, ["probe", ...args, "", input ?? ""], () => { const p = gitProbe(root, args, input); if (p.available && p.status === 0 && !/ (?:missing|ambiguous)$/m.test(p.stdout)) return p; failed = p; return undefined; })) ?? failed!;
+  return whileGitStands(root, () => askedOnce(root, ["probe", ...args, "", input ?? ""], () => { const p = gitProbe(root, args, input); if (p.available && (p.status === 0 || (p.status === 1 && refIsAbsent(root, args.at(-1)!.replace(/\^\{commit\}$/, "")))) && !/ (?:missing|ambiguous)$/m.test(p.stdout)) return p; failed = p; return undefined; })) ?? failed!;
 }
 function gitProbe(root: string, args: string[], input?: string): Probe {
   gitProbeCount++;
