@@ -44,6 +44,7 @@ test("git answers: a question is asked again after anything it may depend on has
     ["a remote's default branch", () => { git(root, "update-ref", "refs/remotes/origin/main", "HEAD"); git(root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"); }],
     ["the same, pointed elsewhere", () => { git(root, "update-ref", "refs/remotes/origin/dev", "HEAD"); settle(); ask(); git(root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/dev"); }],
     ["packed refs", () => git(root, "pack-refs", "--all")],
+    ["a list of other object folders", () => writeFileSync(join(root, ".git", "objects", "info", "alternates"), "# none\n")],
     ["another worktree", () => git(root, "worktree", "add", "-q", "--detach", other)],
     ["a commit on no branch in that worktree", () => git(other, "commit", "-q", "--allow-empty", "-m", "elsewhere")],
   ];
@@ -66,9 +67,12 @@ test("git answers: right after a change nothing is kept, a failure never is, and
   const fail = (): undefined => { asked++; return undefined; };
   whileGitStands(root, () => askedOnce(root, ["f"], fail)); whileGitStands(root, () => askedOnce(root, ["f"], fail));
   assert.equal(asked, 4, "no answer is no answer to keep");
-  process.env.GIT_INDEX_FILE = join(root, ".git", "index-of-a-hook");
-  try { ask(); ask(); } finally { delete process.env.GIT_INDEX_FILE; }
-  assert.equal(asked, 6);
+  for (const [name, value] of [["GIT_INDEX_FILE", join(root, ".git", "index-of-a-hook")], ["GIT_NO_REPLACE_OBJECTS", "1"]] as const) {
+    const before = asked;
+    process.env[name] = value;
+    try { ask(); ask(); } finally { delete process.env[name]; }
+    assert.equal(asked, before + 2, name);
+  }
 });
 
 test("git answers: the branch and the default branch are followed at once when they change", (t) => {
@@ -154,6 +158,29 @@ test("told decisions: a merge that lands while they are told leaves no answer ab
   const kept = JSON.parse(readFileSync(join(root, ".hunch-cache", "arrived.json"), "utf8")) as { head: string; here: Record<string, boolean> };
   assert.equal(kept.head, git(root, "rev-parse", "HEAD"));
   assert.deepEqual(Object.values(kept.here), [true]);
+});
+
+test("told decisions: on a branch that is an alias of another one, work not merged yet is told so", (t) => {
+  const root = repo(t);
+  git(root, "switch", "-q", "-c", "feature");
+  writeFileSync(join(root, "b.txt"), "work\n");
+  git(root, "add", "."); git(root, "commit", "-q", "-m", "work");
+  const work = git(root, "rev-parse", "HEAD");
+  git(root, "switch", "-q", "main");
+  git(root, "symbolic-ref", "refs/heads/alias", "refs/heads/main");
+  git(root, "symbolic-ref", "HEAD", "refs/heads/alias");
+  const record = DecisionSchema.parse({
+    id: "dec_0000000001", title: "Work", status: "accepted", decision: "x", date: "2026-12-01T00:00:00.000Z", commit: work, related_files: ["b.txt"],
+    provenance: { source: "human_confirmed", confidence: 1, evidence: [`commit:${work}`, "unmerged:feature"] },
+  });
+  settle();
+  for (const isPublic of [true, false]) assert.notEqual(toldDecisions([record], root, () => isPublic)[0]!.status, "accepted", isPublic ? "public" : "private");
+  // Committed here without its code: that is asked another way.
+  mkdirSync(join(root, ".hunch", "decisions"), { recursive: true });
+  writeFileSync(join(root, ".hunch", "decisions", "dec_0000000001.json"), "{}");
+  git(root, "add", ".hunch"); git(root, "commit", "-q", "-m", "record");
+  settle();
+  assert.notEqual(toldDecisions([record], root, () => true)[0]!.status, "accepted", "committed");
 });
 
 test("a ref is absent only when neither its file nor the packed list has it", (t) => {
