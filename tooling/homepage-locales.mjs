@@ -61,12 +61,6 @@ const ROWS = [
     "يتذكّر Hunch لماذا شيفرتك على ما هي عليه، ويوجّه مساعدي البرمجة أثناء عملهم، ويمكنه إيقاف التغييرات التي تخالف قواعدك.",
     "Hunch recuerda por qué tu código es como es, guía a tus asistentes mientras trabajan y puede detener los cambios que rompen tus reglas.",
     "Hunch помнит, почему ваш код устроен именно так, направляет помощников во время работы и может остановить изменения, которые нарушают ваши правила."],
-  ['<p class="limit">%</p>',
-    "It only warns by default. In strict mode it can stop a change that breaks a signed rule.",
-    "כברירת מחדל Hunch רק מזהיר. במצב קפדני (strict) הוא יכול לעצור שינוי ששובר כלל חתום.",
-    "يكتفي بالتحذير افتراضيًا. في الوضع الصارم (strict) يمكنه إيقاف تغيير يخالف قاعدة موقّعة.",
-    "Por defecto solo avisa. En modo estricto (strict) puede detener un cambio que rompe una regla firmada.",
-    "По умолчанию Hunch только предупреждает. В строгом режиме (strict) он может остановить изменение, которое нарушает подписанное правило."],
   ['<a class="btn pri" href="#start">%</a>', "Get started", "מתחילים", "ابدأ الآن", "Empezar", "Начать"],
   ['<a class="btn ghost" href="#how">%</a>', "See it work", "לראות איך זה עובד", "شاهده يعمل", "Ver cómo funciona", "Посмотреть в деле"],
 
