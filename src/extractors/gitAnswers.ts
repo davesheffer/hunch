@@ -65,6 +65,17 @@ export function whileGitStands<T>(root: string, fn: () => T): T {
   try { return fn(); } finally { open = before; }
 }
 
+/** Whether Git's files show that this ref is not there. Git says no as well about a ref file that
+ *  is locked for a moment, and that answer must not be kept. */
+export function refIsAbsent(root: string, ref: string): boolean {
+  try {
+    const dirs = gitDirs(realpathSync.native(root));
+    if (!dirs || !ref.startsWith("refs/") || statSync(join(dirs.common, ref), { throwIfNoEntry: false })) return false;
+    const packed = join(dirs.common, "packed-refs");
+    return !statSync(packed, { throwIfNoEntry: false }) || !readFileSync(packed, "utf8").split(/\r?\n/).some((line) => line.endsWith(` ${ref}`));
+  } catch { return false; }
+}
+
 /** Test hook: as in a process that has asked nothing yet. */
 export function forgetAnswers(): void { kept = null; }
 
