@@ -12,7 +12,7 @@
  * without the export eating its own import source.
  *
  * Privacy boundary: rendering takes an explicit PUBLIC-only decision list —
- * callers must pass store.json.loadAll("decisions"), never the overlay union.
+ * callers must pass committedRecords(store, root)("decisions"), never the overlay union.
  */
 import type { Decision } from "../core/types.js";
 
