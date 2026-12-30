@@ -2,11 +2,11 @@
 
 ## 2.5.2 — 2026-12-30
 
-What another worktree recorded and never committed stays out of your committed files, and the check before a commit is faster in a large project.
+What another worktree recorded and never committed stays out of your committed files, and the check before a commit does less work, which makes it faster in some projects.
 
 - **Committed files hold only this checkout's records.** When you work in several worktrees of one clone, Hunch tells your assistant in each of them what the others recorded. Such a record could also end up in `CLAUDE.md`, `AGENTS.md` and the other instruction files (#783), and in the documents that `hunch export-hld`, `hunch export-adr` and `hunch wiki` make. There it could be committed on a branch that doesn't have it. These files now leave it out until it is committed. Your assistant still sees it. With `next-commit`, what this branch's next commit brings along is still included.
 - **After the update, such a file may change once.** Where another worktree's record already got in, the next refresh takes it out. The numbers of exported ADRs can move then.
-- **The check before a commit does less work in a large project** (#776). It no longer reads the whole Git history, and it starts fewer Git processes. In a made-up project with 6,000 files on Linux it went from 3.5 to 1.7 seconds. Windows isn't measured yet. It still covers every file.
+- **The check before a commit does less work** (#776). It no longer reads the whole Git history, and it starts fewer Git processes. How much that saves depends on the project. In a made-up project with 6,000 files on Linux it went from 3.5 to 1.7 seconds. On Windows it is about 20% faster in Hunch's own, smaller repository (1.7 to 1.4 seconds), and no faster in a large private one (1.8 seconds before and after). It still covers every file.
 - **Each stable release is listed in the official MCP registry.** The registry still had 1.38.1, because listing a version was a step by hand. The release now does it itself, starting with this one.
 
 ## 2.5.1 — 2026-12-29
