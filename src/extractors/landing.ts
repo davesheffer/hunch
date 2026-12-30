@@ -117,13 +117,13 @@ export function withoutItsCode(decisions: readonly Decision[], root: string): De
   const ask = named.filter((d) => kept.here[mark(d)] === undefined);
   if (ask.length) {
     // About the commit read above, not "HEAD": a merge can land while this runs.
-    const reach = outside([...new Set(ask.map(shaOf))], [head || "HEAD"], root);
+    const reach = outside([...new Set(ask.map(shaOf))], [asRevision(head)], root);
     const left = ask.filter((d) => !(reach.known.has(shaOf(d)) && !reach.outside.has(shaOf(d))));
     for (const d of ask) kept.here[mark(d)] = true;
     if (left.length) {
       const at = (d: Decision): number => Math.floor(Date.parse(d.date) / 1000) || 0;
       const changed = new Map<string, number>();
-      for (const row of git(["log", `--since=${Math.min(...left.map(at)) - 1}`, "--no-renames", "--name-only", "--relative", "--format=%x1e%ct", head || "HEAD"], root).split("\x1e")) {
+      for (const row of git(["log", `--since=${Math.min(...left.map(at)) - 1}`, "--no-renames", "--name-only", "--relative", "--format=%x1e%ct", asRevision(head)], root).split("\x1e")) {
         const [when = "", ...files] = row.split("\n").filter(Boolean);
         for (const f of files) changed.set(f, Math.max(changed.get(f) ?? 0, Number(when)));
       }
@@ -151,7 +151,7 @@ function away(decisions: readonly Decision[], root: string, isPublic: (id: strin
   const elsewhere = marked.filter((d) => branchOf(d) !== refs.current && branchOf(d) !== refs.main);
   const open = [...elsewhere.filter((d) => !tracked.has(d.id)), ...withoutItsCode(elsewhere.filter((d) => tracked.has(d.id) && !!shaOf(d)), root)];
   const shas = [...new Set(open.map(shaOf).filter(Boolean))];
-  const here = shas.length ? outside(shas, [head || "HEAD", ...refs.mains], root) : null;
+  const here = shas.length ? outside(shas, [asRevision(head), ...refs.mains], root) : null;
   for (const d of open) {
     const sha = shaOf(d);
     if (sha && here!.known.has(sha) && !here!.outside.has(sha)) continue;
@@ -166,6 +166,10 @@ function away(decisions: readonly Decision[], root: string, isPublic: (id: strin
   last = { key, states };
   return states;
 }
+
+/** What to ask Git about for a head read by `headOf`: the commit itself, since a merge can land in
+ *  between. A branch that is an alias of another one reads as "ref: …", which only Git can follow. */
+const asRevision = (head: string): string => (/^[0-9a-f]{40,64}$/.test(head) ? head : "HEAD");
 
 /** The commit checked out, read from git's files because every hook asks; "" when they can't say. */
 export function headOf(root: string): string {
