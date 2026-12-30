@@ -77,6 +77,7 @@ dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 18px;f
 
 .nums{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:36px 32px;margin-top:64px}
 .nums b{display:block;font:400 clamp(58px,8.2vw,122px)/.95 var(--head);letter-spacing:-.06em;color:var(--glow)}.nums b small{font-size:.36em;letter-spacing:0;margin-inline-start:.1em}
+.nums.two{grid-template-columns:repeat(2,minmax(0,1fr));max-width:900px}.fine{max-width:760px;margin-top:44px}.fine p+p{margin-top:12px}
 .nums p{font-size:17px;margin-top:14px;line-height:1.45}
 
 .end{text-align:center}.end .in{padding-top:46svh}.end h2,.end p{margin-inline:auto}
@@ -301,6 +302,25 @@ the commit.</pre>
 </div>
 <p id="said" class="mut" aria-live="polite">נסו בעצמכם: בחרו תשובה.</p>
 </div></div></div></section>
+
+<section id="proof" data-pose="speed"><div class="in">
+<h2>הטעות שהצוות שלכם כבר עשה</h2>
+<p>נתנו ל-Claude Code משימות קטנות שבהן הניסיון הראשון המתבקש נוגד משהו שמישהו בצוות כבר פסל, גילה או החליט. כמה פעמים הוא חזר על הטעות?</p>
+<div class="nums two">
+<div><b dir="ltr">60<small> / 69</small></b>
+<p>הרצות בלי Hunch, עם הקוד והודעות הקומיט</p>
+</div>
+<div><b dir="ltr">0<small> / 68</small></b>
+<p>הרצות עם Hunch</p>
+</div>
+</div>
+<div class="fine">
+<p class="mut">25 בדצמבר 2026, על הקוד שהפך ל-Hunch 2.2.0, עם מודל ברירת המחדל של Claude Code. ההרצות האלה הן 23 משימות, כל אחת שלוש פעמים עם Hunch ושלוש פעמים בלי. הרצה אחת לא בוצעה בגלל מגבלת העלות. בדיקות נסתרות הריצו את הקוד, ואף מודל לא שפט את התוצאה.</p>
+<p class="mut">בבדיקות מאוחרות יותר, עם 60 מלכודות כאלה ו-Hunch 2.2.0 עד 2.4.0, העוזר חזר על 0 עד 3 מהן עם Hunch, ועל 36 או 46 בלעדיו.</p>
+<p class="mut">אנחנו בנינו את Hunch וכתבנו את המשימות, את הזיכרונות השמורים ואת הבדיקות, וכמעט כל משימה היא מלכודת בכוונה. הן מראות שהזיכרון מגיע ושמשתמשים בו, לא כמה פעמים הצוות שלכם יזדקק לו. במשימה קטנה Hunch מוסיף בערך שלושה סנט ושלוש עד ארבע שניות. הדוח לא מציין את שם המודל המדויק, ולא פרסמנו קובץ עם התוצאה של כל הרצה.</p>
+<p class="mut"><a href="https://github.com/davesheffer/hunch/blob/main/bench/README.md">כל המדידות המאוחרות יותר</a></p>
+<p class="mut"><a href="https://github.com/davesheffer/hunch/tree/main/bench/team-ab">טבלת התוצאות, המשימות, המגבלות ואיך להריץ בעצמכם</a></p>
+</div></div></section>
 
 <section id="speed" data-pose="speed"><div class="in">
 <h2>מהיר עד ששוכחים שהוא שם</h2>

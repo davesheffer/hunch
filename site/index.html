@@ -76,6 +76,7 @@ dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 18px;f
 
 .nums{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:36px 32px;margin-top:64px}
 .nums b{display:block;font:400 clamp(58px,8.2vw,122px)/.95 var(--head);letter-spacing:-.06em;color:var(--glow)}.nums b small{font-size:.36em;letter-spacing:0;margin-inline-start:.1em}
+.nums.two{grid-template-columns:repeat(2,minmax(0,1fr));max-width:900px}.fine{max-width:760px;margin-top:44px}.fine p+p{margin-top:12px}
 .nums p{font-size:17px;margin-top:14px;line-height:1.45}
 
 .end{text-align:center}.end .in{padding-top:46svh}.end h2,.end p{margin-inline:auto}
@@ -300,6 +301,25 @@ the commit.</pre>
 </div>
 <p id="said" class="mut" aria-live="polite">Try it: pick an answer.</p>
 </div></div></div></section>
+
+<section id="proof" data-pose="speed"><div class="in">
+<h2>The mistake your team already made</h2>
+<p>We gave Claude Code small tasks in which the obvious first try went against something a teammate had already ruled out, found out or decided. How often did it repeat the mistake?</p>
+<div class="nums two">
+<div><b dir="ltr">60<small> / 69</small></b>
+<p>runs without Hunch, with the code and the commit messages</p>
+</div>
+<div><b dir="ltr">0<small> / 68</small></b>
+<p>runs with Hunch</p>
+</div>
+</div>
+<div class="fine">
+<p class="mut">25 December 2026, on the code that became Hunch 2.2.0, with Claude Code’s default model. These runs are 23 tasks, each done three times with Hunch and three times without; the cost limit cut one run. Hidden checks ran the code; no model judged the result.</p>
+<p class="mut">In later tests, with 60 such traps and Hunch 2.2.0 to 2.4.0, the assistant repeated 0 to 3 of them with Hunch, and 36 or 46 without it.</p>
+<p class="mut">We made Hunch and wrote the tasks, the saved records and the checks, and nearly every task is a trap on purpose. They show that the memory arrives and is used, not how often your team would need it. On a small task Hunch adds about three cents and three to four seconds. The report doesn’t name the exact model, and we haven’t published a file with each single run.</p>
+<p class="mut"><a href="https://github.com/davesheffer/hunch/blob/main/bench/README.md">All later measurements</a></p>
+<p class="mut"><a href="https://github.com/davesheffer/hunch/tree/main/bench/team-ab">The results table, the tasks, the limits and how to run it yourself</a></p>
+</div></div></section>
 
 <section id="speed" data-pose="speed"><div class="in">
 <h2>Fast enough to forget it’s there</h2>
