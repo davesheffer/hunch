@@ -8,23 +8,23 @@ import {
   stateHomeFor,
   verifyReplay,
   withWriteLock
-} from "./shared-LKTQ56XK.js";
+} from "./shared-WBEBECS7.js";
 import {
   registerDeriveCommands
-} from "./shared-BNT7PNLV.js";
+} from "./shared-RQLWZMMG.js";
 import {
   registerRecordCommands
-} from "./shared-647S2DLY.js";
-import "./shared-6JCEX6WE.js";
+} from "./shared-ZU57SJ2G.js";
+import "./shared-EJ72Y2NY.js";
 import {
   registerPolicyCommands,
   registerRemovedCommands,
   renderPolicyEvaluations
-} from "./shared-HB7X3RVW.js";
+} from "./shared-PVLUNRWT.js";
 import {
   discoverProjectDna,
   projectDnaDeliverySupplement
-} from "./shared-ZT55WD6K.js";
+} from "./shared-QXRKLKUZ.js";
 import {
   npmMemoryLine,
   optOutMessage,
@@ -32,24 +32,24 @@ import {
   refreshCiWorkflows,
   registerSetupCommands,
   writeCiWorkflow
-} from "./shared-3LOHLJZV.js";
+} from "./shared-TT6KRSVG.js";
 import {
   registerRuleCommands,
   registerWorkCommand,
   workLine
-} from "./shared-DCFC6BFE.js";
+} from "./shared-NPLAH45B.js";
 import "./shared-MTRI6C7I.js";
 import {
   findStrays,
   registerMemoryCommands
-} from "./shared-BQPBJUPT.js";
+} from "./shared-6ZWHQSIU.js";
 import {
   workspaceSummaryLine
-} from "./shared-SLANXYLF.js";
+} from "./shared-Q3UXDLEV.js";
 import {
   formatSearchHit,
   formatStructure
-} from "./shared-UZC45ZDC.js";
+} from "./shared-GOUCFXYC.js";
 import {
   capMarkdown,
   decisionChangeText,
@@ -60,17 +60,17 @@ import {
   renderText,
   reportFailsStrict,
   reportIsClean
-} from "./shared-D7ZDOVXX.js";
+} from "./shared-P3G3BAQZ.js";
 import {
   outwardLinks,
   unlinkHint
-} from "./shared-QUAAH4UZ.js";
+} from "./shared-RLYVDSCO.js";
 import {
   parseTestReport
-} from "./shared-VGPYYO6L.js";
+} from "./shared-CVCK4R4G.js";
 import {
   promptTaskId
-} from "./shared-4QHL5WER.js";
+} from "./shared-7YGKKTDS.js";
 import {
   DEFAULT_CHECK_TIMEOUT_MS,
   MAX_CHECK_TIMEOUT_MS,
@@ -92,16 +92,16 @@ import {
   takenAs,
   taskSelectionSupplements,
   writeTaskReportHtml
-} from "./shared-VXL4V4VZ.js";
+} from "./shared-MQMIGVR4.js";
 import {
   checkConformance
-} from "./shared-RRYXMRNN.js";
+} from "./shared-EX2JI4OJ.js";
 import {
   KEEP_OUT,
   NOT_CHECKED,
   showsOverlayMemory
-} from "./shared-UNSTC7FP.js";
-import "./shared-WYD5KNGK.js";
+} from "./shared-2TO4DYHZ.js";
+import "./shared-FNOQPQ3X.js";
 import {
   recordCliTrace
 } from "./shared-4YQTXWSW.js";
@@ -111,7 +111,7 @@ import {
 import {
   notHereYet,
   registerSyncCommands
-} from "./shared-KVUF33ID.js";
+} from "./shared-STYXIEKJ.js";
 import {
   buildImportGraph,
   captureTestRun,
@@ -126,34 +126,34 @@ import {
   syncCommit,
   testCaptureSummary,
   testDependencyModel
-} from "./shared-PPUY3WLT.js";
+} from "./shared-K2XIVTGI.js";
 import {
   answeredAbove,
   hasMemory,
   homeCard,
   many
-} from "./shared-DKJBVZ5F.js";
+} from "./shared-52WROGYM.js";
 import {
   moveCameBack
-} from "./shared-FQ3OTNTD.js";
+} from "./shared-7QEJQ6OQ.js";
 import "./shared-5DJM2IQG.js";
-import "./shared-NSP7UFHP.js";
+import "./shared-4ZUGMPRK.js";
 import {
   formatUpdateNotice,
   scheduleUpdateCheck,
   shouldCheckForUpdate
-} from "./shared-G6EY5RX2.js";
+} from "./shared-ZQKX2TBS.js";
 import {
   DRIFT_KINDS,
   computeDrift,
   docsLeftBehind
-} from "./shared-FLCCQ3LE.js";
-import "./shared-A54TX5XL.js";
+} from "./shared-XWUH4VNQ.js";
+import "./shared-ZTS53Z5N.js";
 import {
   threads,
   threadsForScope
-} from "./shared-FERM4BLC.js";
-import "./shared-J435OLVR.js";
+} from "./shared-22WB4ZCY.js";
+import "./shared-OBWRX67J.js";
 import "./shared-LXRGFP7Q.js";
 import {
   Command
@@ -163,27 +163,27 @@ import {
   foldersLeftOut,
   leftOutLine,
   registerReviewCommands
-} from "./shared-KICLKQPS.js";
-import "./shared-OTRI3L3S.js";
+} from "./shared-KTVKAZ46.js";
+import "./shared-C3IT27VO.js";
 import {
   isPrivateHere
-} from "./shared-AMNXUIOC.js";
+} from "./shared-6BQ4QAJ6.js";
 import {
   TOPIC_ADVICE,
   driftLines,
   mergeHunchJson
-} from "./shared-WFQ7OBE5.js";
-import "./shared-MTP6NU55.js";
+} from "./shared-3FAPDLOQ.js";
+import "./shared-SOG3JUEA.js";
 import {
   resolveSynthesisProvider,
   selectProvider
-} from "./shared-QWMTKMRR.js";
+} from "./shared-HOBRLOYE.js";
 import "./shared-2EWG6IOQ.js";
 import {
   PartitionDeclarationSchema,
   compactLedger,
   ledgerFile
-} from "./shared-3T4LU3K4.js";
+} from "./shared-VPXFSU32.js";
 import {
   EXIT_PERSON_REQUIRED,
   NO_OVERLAY_POLICY_LINE,
@@ -211,23 +211,23 @@ import {
   unknownPublicKindsWarning,
   unpushedLine,
   unreadablePolicyLine
-} from "./shared-D5TVFYXA.js";
+} from "./shared-X3MMPR5S.js";
 import {
   ConstitutionService,
   sourceGraphSnapshot
-} from "./shared-BYYDJ4MK.js";
-import "./shared-37MCPIMU.js";
+} from "./shared-6C4BBSBO.js";
+import "./shared-CPKXQUIC.js";
 import "./shared-D6LIY247.js";
 import {
   applyQuiet,
   gitFootprint,
   refreshLocalIndex
-} from "./shared-IXJZYLEF.js";
+} from "./shared-5P5VKGZ7.js";
 import {
   openTeamStore,
   trackedStore
-} from "./shared-ASKKHYNL.js";
-import "./shared-MAG6M62W.js";
+} from "./shared-PZD2KZNQ.js";
+import "./shared-OQMNP3V2.js";
 import {
   replacedHistoryNote
 } from "./shared-B3HB2GBZ.js";
@@ -251,11 +251,11 @@ import {
   splitGlobs,
   suggestCommitStyle,
   undoSignoff
-} from "./shared-DKJH5257.js";
+} from "./shared-5ZEG4VDU.js";
 import {
   assertParserReads,
   scanRepo
-} from "./shared-FDEP3WEQ.js";
+} from "./shared-72E6SGAB.js";
 import {
   CAPABILITIES,
   HARNESSES,
@@ -309,10 +309,10 @@ import {
   wikiIsHere,
   wikiPrompt,
   wikiStatus
-} from "./shared-V35NNO2Y.js";
+} from "./shared-O2ZQAVMB.js";
 import {
   canonicalHash
-} from "./shared-ZD627AQI.js";
+} from "./shared-OJK33KTY.js";
 import "./shared-RHZMANYF.js";
 import {
   OPT_OUT_FILE,
@@ -339,8 +339,8 @@ import {
   threadFor,
   threadText,
   withGraphNote
-} from "./shared-W2V2XMCD.js";
-import "./shared-DE3B3LZT.js";
+} from "./shared-GYDDFVFT.js";
+import "./shared-EVSZWU4K.js";
 import {
   buildCorrectionConstraint
 } from "./shared-5NCXN4AJ.js";
@@ -388,7 +388,7 @@ import {
 import {
   personalDir,
   repairDecisionReference
-} from "./shared-SBNEF27G.js";
+} from "./shared-YSRVULDB.js";
 import {
   asOfDate,
   checkFreshnessRevision,
@@ -2654,7 +2654,7 @@ ${testCaptureSummary(cap.results, cap.fixed.length, run.status)}`);
     const hasActivePolicies = activePolicies.length > 0;
     const hasActiveStaticPolicies = [...activePolicies, ...droppedPolicies?.policies ?? []].some((p) => p.assertion.kind !== "executable-behavior");
     const semanticSource = exactCommit ? { kind: "commit", ref: exactCommit } : opts.base ? { kind: "base" } : opts.working ? { kind: "working" } : { kind: "staged" };
-    const graphScan = hasConformance || hasActiveStaticPolicies ? scanRepo(store, root, { churn: false, source: semanticSource }) : null;
+    const graphScan = hasConformance || hasActiveStaticPolicies ? scanRepo(store, root, { history: false, source: semanticSource }) : null;
     const staticSnapshot = graphScan ? sourceGraphSnapshot(root, graphScan.source, graphScan.symbols, graphScan.edges, graphScan.components) : void 0;
     const semanticIssues = graphScan?.issues ?? [];
     if (semanticIssues.length && !sarif) {
