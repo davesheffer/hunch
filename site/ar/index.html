@@ -221,7 +221,7 @@ html:is([lang="es"],[lang="ru"],[lang="ar"]) h1{font-size:clamp(38px,5.4vw,82px)
 <dd>يظهر الدرس عند تعديل تلك الشيفرة.</dd>
 </dl></div>
 </div>
-<p class="cap">هذه الإجابات توضيحية. الأمثلة الثلاثة التالية من تشغيل حقيقي.</p>
+<p class="cap">هذه الإجابات ومحادثة الموافقة في الأسفل توضيحية. الأمثلة الثلاثة في الأقسام التالية مباشرة من تشغيل حقيقي.</p>
 </div></div></section>
 
 <section class="role right" data-pose="shared"><div class="in"><div class="col">
@@ -240,32 +240,40 @@ html:is([lang="es"],[lang="ru"],[lang="ar"]) h1{font-size:clamp(38px,5.4vw,82px)
 <h2>يوجّه</h2>
 <p>يحصل مساعدك على الأسباب والقواعد حين تطلب شيئًا، ومرة أخرى حين يوشك أن يغيّر ملفًا. هنا طلبنا منه، في جلسة جديدة، شيئًا رفضه الفريق.</p>
 <p class="mut">يعمل عبر MCP وخطافات مساعدك. تختلف التغطية من مساعد إلى آخر.</p>
-<pre class="term glass" dir="ltr"><em>you</em>     Every request looks up the
-        session, and that's slow. […]
+<pre class="term glass" dir="ltr"><em>you</em>     […] Change src/login.js and
+        src/sessions.js so that a
+        request no longer needs a
+        lookup.
 
-<em>claude</em>  […] without a lookup, the cookie
-        has to prove itself, which means
-        a signed token. <u>Your project
-        rejected that</u> […] because a signed
-        token stays valid until it expires</pre>
+<em>claude</em>  […] without a lookup, the
+        cookie has to prove itself,
+        which means a signed token.
+        <u>Your project rejected that</u>
+        […] because a signed token
+        stays valid until it expires</pre>
 </div></div></section>
 
 <section class="role right" data-pose="enforcer"><div class="in"><div class="col">
 <h2>يحمي</h2>
-<p>ينتبه حين يخالف تغيير قاعدة أو يعيد شيئًا رفضتَه. في البداية يكون ذلك تحذيرًا. وإن أردت أكثر، فعّل الوضع الصارم: يمكنه إيقاف تغيير يخالف قاعدة وقّعها شخص.</p>
+<p>يحذّر حين يستطيع أن يرى أن تغييرًا يخالف قاعدة أو يعيد شيئًا رفضتَه. لا يمكن فحص كل قاعدة بهذه الطريقة. وإن أردت أكثر، فعّل الوضع الصارم: يمكنه إيقاف تغيير يخالف قاعدة وقّعها شخص.</p>
 <p class="mut">الفحص شيفرة عادية بلا نموذج ذكاء اصطناعي. الأمثلة الثلاثة: Hunch 2.5.1 مع Claude Code،‏ 30 ديسمبر 2026، مختصرة.</p>
 <pre class="term glass" dir="ltr"><em>$</em> hunch check --strict
 
 <b>Brings back 1 approach(es)</b> this
-project decided against
+project decided against:
+
+⚠ “Keep sessions on the server, not
+in signed tokens” […] (a warning)
 <em>rejected</em>  Signed tokens (JWT, […])
 <em>chosen</em>    We keep sessions on the
           server.
-<em>seen in</em>   package.json, src/sessions.js
+<em>seen in</em>   jsonwebtoken, package.json,
+          src/sessions.js
 <em>decided</em>   written down by an assistant,
-          not confirmed by a person
+          not confirmed by a person […]
 
-None of them blocks the commit.</pre>
+Review these. None of them blocks
+the commit.</pre>
 </div></div></section>
 
 <section class="role" id="inside" data-pose="friend"><div class="in"><div class="col">

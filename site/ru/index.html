@@ -221,7 +221,7 @@ html:is([lang="es"],[lang="ru"],[lang="ar"]) h1{font-size:clamp(38px,5.4vw,82px)
 <dd>Этот урок всплывает при правке этого кода.</dd>
 </dl></div>
 </div>
-<p class="cap">Эти ответы условные. Три примера ниже — из настоящего запуска.</p>
+<p class="cap">Эти ответы и чат с подтверждением ниже условные. Примеры в трёх следующих разделах — из настоящего запуска.</p>
 </div></div></section>
 
 <section class="role right" data-pose="shared"><div class="in"><div class="col">
@@ -240,32 +240,40 @@ html:is([lang="es"],[lang="ru"],[lang="ar"]) h1{font-size:clamp(38px,5.4vw,82px)
 <h2>Он направляет</h2>
 <p>Помощник получает причины и правила, когда вы о чём-то просите, и ещё раз, когда собирается изменить файл. Здесь в новой сессии его попросили о том, что команда уже отвергла.</p>
 <p class="mut">Работает через MCP и хуки помощника. Охват зависит от помощника.</p>
-<pre class="term glass" dir="ltr"><em>you</em>     Every request looks up the
-        session, and that's slow. […]
+<pre class="term glass" dir="ltr"><em>you</em>     […] Change src/login.js and
+        src/sessions.js so that a
+        request no longer needs a
+        lookup.
 
-<em>claude</em>  […] without a lookup, the cookie
-        has to prove itself, which means
-        a signed token. <u>Your project
-        rejected that</u> […] because a signed
-        token stays valid until it expires</pre>
+<em>claude</em>  […] without a lookup, the
+        cookie has to prove itself,
+        which means a signed token.
+        <u>Your project rejected that</u>
+        […] because a signed token
+        stays valid until it expires</pre>
 </div></div></section>
 
 <section class="role right" data-pose="enforcer"><div class="in"><div class="col">
 <h2>Он защищает</h2>
-<p>Он замечает, когда изменение нарушает правило или возвращает то, что вы отвергли. Сначала это предупреждение. Если нужно больше, включите строгий режим: он может остановить изменение, которое нарушает подписанное человеком правило.</p>
+<p>Он предупреждает, когда может увидеть, что изменение нарушает правило или возвращает то, что вы отвергли. Не каждое правило можно проверить так. Если нужно больше, включите строгий режим: он может остановить изменение, которое нарушает подписанное человеком правило.</p>
 <p class="mut">Проверка — обычный код без ИИ-модели. Все три примера: Hunch 2.5.1 и Claude Code, 30 декабря 2026 года, сокращены.</p>
 <pre class="term glass" dir="ltr"><em>$</em> hunch check --strict
 
 <b>Brings back 1 approach(es)</b> this
-project decided against
+project decided against:
+
+⚠ “Keep sessions on the server, not
+in signed tokens” […] (a warning)
 <em>rejected</em>  Signed tokens (JWT, […])
 <em>chosen</em>    We keep sessions on the
           server.
-<em>seen in</em>   package.json, src/sessions.js
+<em>seen in</em>   jsonwebtoken, package.json,
+          src/sessions.js
 <em>decided</em>   written down by an assistant,
-          not confirmed by a person
+          not confirmed by a person […]
 
-None of them blocks the commit.</pre>
+Review these. None of them blocks
+the commit.</pre>
 </div></div></section>
 
 <section class="role" id="inside" data-pose="friend"><div class="in"><div class="col">

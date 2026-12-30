@@ -220,7 +220,7 @@ html:is([lang="es"],[lang="ru"],[lang="ar"]) h1{font-size:clamp(38px,5.4vw,82px)
 <dd>The lesson comes up when that code is edited.</dd>
 </dl></div>
 </div>
-<p class="cap">These answers are samples. The three examples below are from a real run.</p>
+<p class="cap">These answers and the sign-off chat further down are samples. The examples under “It remembers”, “It guides” and “It protects” are from a real run.</p>
 </div></div></section>
 
 <section class="role right" data-pose="shared"><div class="in"><div class="col">
@@ -239,32 +239,40 @@ html:is([lang="es"],[lang="ru"],[lang="ar"]) h1{font-size:clamp(38px,5.4vw,82px)
 <h2>It guides</h2>
 <p>Your assistant gets the reasons and the rules when you ask, and again when it is about to change a file. Here it was asked, in a new session, for something the team had turned down.</p>
 <p class="mut">It works through MCP and your assistant’s hooks. Coverage varies by assistant.</p>
-<pre class="term glass" dir="ltr"><em>you</em>     Every request looks up the
-        session, and that's slow. […]
+<pre class="term glass" dir="ltr"><em>you</em>     […] Change src/login.js and
+        src/sessions.js so that a
+        request no longer needs a
+        lookup.
 
-<em>claude</em>  […] without a lookup, the cookie
-        has to prove itself, which means
-        a signed token. <u>Your project
-        rejected that</u> […] because a signed
-        token stays valid until it expires</pre>
+<em>claude</em>  […] without a lookup, the
+        cookie has to prove itself,
+        which means a signed token.
+        <u>Your project rejected that</u>
+        […] because a signed token
+        stays valid until it expires</pre>
 </div></div></section>
 
 <section class="role right" data-pose="enforcer"><div class="in"><div class="col">
 <h2>It protects</h2>
-<p>It notices when a change breaks a rule or brings back something you turned down. At first that is a warning. If you want more, turn on strict mode: it can stop a change that breaks a rule a person signed.</p>
+<p>It warns when it can see that a change breaks a rule or brings back something you turned down. Not every rule can be checked that way. If you want more, turn on strict mode: it can stop a change that breaks a rule a person signed.</p>
 <p class="mut">The check is plain code, with no AI model in it. All three examples: Hunch 2.5.1 with Claude Code, 30 December 2026, shortened.</p>
 <pre class="term glass" dir="ltr"><em>$</em> hunch check --strict
 
 <b>Brings back 1 approach(es)</b> this
-project decided against
+project decided against:
+
+⚠ “Keep sessions on the server, not
+in signed tokens” […] (a warning)
 <em>rejected</em>  Signed tokens (JWT, […])
 <em>chosen</em>    We keep sessions on the
           server.
-<em>seen in</em>   package.json, src/sessions.js
+<em>seen in</em>   jsonwebtoken, package.json,
+          src/sessions.js
 <em>decided</em>   written down by an assistant,
-          not confirmed by a person
+          not confirmed by a person […]
 
-None of them blocks the commit.</pre>
+Review these. None of them blocks
+the commit.</pre>
 </div></div></section>
 
 <section class="role" id="inside" data-pose="friend"><div class="in"><div class="col">

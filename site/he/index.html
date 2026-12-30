@@ -221,7 +221,7 @@ html:is([lang="es"],[lang="ru"],[lang="ar"]) h1{font-size:clamp(38px,5.4vw,82px)
 <dd>הלקח עולה כשעורכים את הקוד הזה.</dd>
 </dl></div>
 </div>
-<p class="cap">התשובות כאן הן להמחשה. שלוש הדוגמאות הבאות הן מהרצה אמיתית.</p>
+<p class="cap">התשובות כאן ושיחת האישור בהמשך הן להמחשה. הדוגמאות תחת ”הוא זוכר”, ”הוא מכוון” ו”הוא מגן” הן מהרצה אמיתית.</p>
 </div></div></section>
 
 <section class="role right" data-pose="shared"><div class="in"><div class="col">
@@ -240,32 +240,40 @@ html:is([lang="es"],[lang="ru"],[lang="ar"]) h1{font-size:clamp(38px,5.4vw,82px)
 <h2>הוא מכוון</h2>
 <p>העוזר מקבל את הסיבות ואת הכללים כשאתם מבקשים משהו, ושוב כשהוא עומד לשנות קובץ. כאן ביקשנו ממנו, בשיחה חדשה, משהו שהצוות כבר פסל.</p>
 <p class="mut">זה עובד דרך MCP ודרך ה-hooks של העוזר. הכיסוי משתנה בין עוזרים.</p>
-<pre class="term glass" dir="ltr"><em>you</em>     Every request looks up the
-        session, and that's slow. […]
+<pre class="term glass" dir="ltr"><em>you</em>     […] Change src/login.js and
+        src/sessions.js so that a
+        request no longer needs a
+        lookup.
 
-<em>claude</em>  […] without a lookup, the cookie
-        has to prove itself, which means
-        a signed token. <u>Your project
-        rejected that</u> […] because a signed
-        token stays valid until it expires</pre>
+<em>claude</em>  […] without a lookup, the
+        cookie has to prove itself,
+        which means a signed token.
+        <u>Your project rejected that</u>
+        […] because a signed token
+        stays valid until it expires</pre>
 </div></div></section>
 
 <section class="role right" data-pose="enforcer"><div class="in"><div class="col">
-<h2>הוא שומר</h2>
-<p>הוא שם לב כששינוי שובר כלל או מחזיר משהו שפסלתם. בהתחלה זו רק אזהרה. רוצים יותר? הפעילו מצב קפדני, והוא יוכל לעצור שינוי ששובר כלל שאדם חתם עליו.</p>
+<h2>הוא מגן</h2>
+<p>הוא מזהיר כשהוא יכול לראות ששינוי שובר כלל או מחזיר משהו שפסלתם. לא כל כלל אפשר לבדוק כך. רוצים יותר? הפעילו מצב קפדני, והוא יוכל לעצור שינוי ששובר כלל שאדם חתם עליו.</p>
 <p class="mut">הבדיקה היא קוד רגיל, בלי מודל AI. כל שלוש הדוגמאות: Hunch 2.5.1 עם Claude Code,‏ 30 בדצמבר 2026, מקוצרות.</p>
 <pre class="term glass" dir="ltr"><em>$</em> hunch check --strict
 
 <b>Brings back 1 approach(es)</b> this
-project decided against
+project decided against:
+
+⚠ “Keep sessions on the server, not
+in signed tokens” […] (a warning)
 <em>rejected</em>  Signed tokens (JWT, […])
 <em>chosen</em>    We keep sessions on the
           server.
-<em>seen in</em>   package.json, src/sessions.js
+<em>seen in</em>   jsonwebtoken, package.json,
+          src/sessions.js
 <em>decided</em>   written down by an assistant,
-          not confirmed by a person
+          not confirmed by a person […]
 
-None of them blocks the commit.</pre>
+Review these. None of them blocks
+the commit.</pre>
 </div></div></section>
 
 <section class="role" id="inside" data-pose="friend"><div class="in"><div class="col">

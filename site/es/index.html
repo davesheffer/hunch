@@ -221,7 +221,7 @@ html:is([lang="es"],[lang="ru"],[lang="ar"]) h1{font-size:clamp(38px,5.4vw,82px)
 <dd>La lección aparece al editar ese código.</dd>
 </dl></div>
 </div>
-<p class="cap">Estas respuestas son ilustrativas. Los tres ejemplos siguientes son de una ejecución real.</p>
+<p class="cap">Estas respuestas y el chat de aprobación de más abajo son ilustrativos. Los ejemplos de las tres secciones siguientes son de una ejecución real.</p>
 </div></div></section>
 
 <section class="role right" data-pose="shared"><div class="in"><div class="col">
@@ -240,32 +240,40 @@ html:is([lang="es"],[lang="ru"],[lang="ar"]) h1{font-size:clamp(38px,5.4vw,82px)
 <h2>Guía</h2>
 <p>Tu asistente recibe los motivos y las reglas cuando le pides algo, y otra vez cuando va a cambiar un archivo. Aquí, en una sesión nueva, le pedimos algo que el equipo había descartado.</p>
 <p class="mut">Funciona con MCP y los hooks de tu asistente. La cobertura varía según el asistente.</p>
-<pre class="term glass" dir="ltr"><em>you</em>     Every request looks up the
-        session, and that's slow. […]
+<pre class="term glass" dir="ltr"><em>you</em>     […] Change src/login.js and
+        src/sessions.js so that a
+        request no longer needs a
+        lookup.
 
-<em>claude</em>  […] without a lookup, the cookie
-        has to prove itself, which means
-        a signed token. <u>Your project
-        rejected that</u> […] because a signed
-        token stays valid until it expires</pre>
+<em>claude</em>  […] without a lookup, the
+        cookie has to prove itself,
+        which means a signed token.
+        <u>Your project rejected that</u>
+        […] because a signed token
+        stays valid until it expires</pre>
 </div></div></section>
 
 <section class="role right" data-pose="enforcer"><div class="in"><div class="col">
 <h2>Protege</h2>
-<p>Se da cuenta cuando un cambio rompe una regla o recupera algo que descartaste. Al principio es un aviso. Si quieres más, activa el modo estricto: puede detener un cambio que rompe una regla firmada por una persona.</p>
+<p>Avisa cuando puede ver que un cambio rompe una regla o recupera algo que descartaste. No todas las reglas se pueden comprobar así. Si quieres más, activa el modo estricto: puede detener un cambio que rompe una regla firmada por una persona.</p>
 <p class="mut">La comprobación es código normal, sin modelo de IA. Los tres ejemplos: Hunch 2.5.1 con Claude Code, 30 de diciembre de 2026, abreviados.</p>
 <pre class="term glass" dir="ltr"><em>$</em> hunch check --strict
 
 <b>Brings back 1 approach(es)</b> this
-project decided against
+project decided against:
+
+⚠ “Keep sessions on the server, not
+in signed tokens” […] (a warning)
 <em>rejected</em>  Signed tokens (JWT, […])
 <em>chosen</em>    We keep sessions on the
           server.
-<em>seen in</em>   package.json, src/sessions.js
+<em>seen in</em>   jsonwebtoken, package.json,
+          src/sessions.js
 <em>decided</em>   written down by an assistant,
-          not confirmed by a person
+          not confirmed by a person […]
 
-None of them blocks the commit.</pre>
+Review these. None of them blocks
+the commit.</pre>
 </div></div></section>
 
 <section class="role" id="inside" data-pose="friend"><div class="in"><div class="col">
