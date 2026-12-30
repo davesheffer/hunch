@@ -1,6 +1,8 @@
 # Hunch
 
-**Hunch is memory for your coding assistants.**
+**Coding assistants that respect what your team decided.**
+
+Hunch remembers why your code is the way it is, guides your coding assistants as they work, and can stop changes that break your rules. It only warns until a person has signed the rule.
 
 [![npm version](https://img.shields.io/npm/v/@davesheffer/hunch?color=2742ff&label=npm)](https://www.npmjs.com/package/@davesheffer/hunch)
 [![GitHub stars](https://img.shields.io/github/stars/davesheffer/hunch?color=2742ff&label=%E2%98%85%20star)](https://github.com/davesheffer/hunch)
