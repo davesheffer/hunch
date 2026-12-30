@@ -1,10 +1,10 @@
 # Changelog
 
-## Unreleased
+## 2.5.3 — 2026-12-31
 
 Your assistant waits much less for Hunch in a large project.
 
-- **The hooks no longer ask Git the same thing again and again** (#794). For every message and every edit, Hunch worked out several times which decisions still hold, and each time asked Git about the same commits. In a large private project on Windows that was about 300 Git processes for one edit. It now asks once, and keeps the answer for as long as the repository is unchanged. There an edit went from 7.7 to 0.6 seconds, and a message from 6.1 to 0.5 seconds; the first message of a session takes 1.3 seconds. In smaller projects the gain is smaller. Your assistant is told the same as before.
+- **The hooks no longer ask Git the same thing again and again** (#794). For every message and every edit, Hunch worked out several times which decisions still hold, and each time asked Git about the same commits. In a large private project on Windows that was about 300 Git processes for one edit. It now asks once, and keeps the answer for as long as the repository is unchanged. There an edit went from 7.7 to 0.6 seconds, and a message from 6.1 to 0.5 seconds. The first message of a session went from 7 to 1.3 seconds, and the first edit from 7.7 to 1 second. In two smaller projects an edit went from 0.3 or 0.4 to 0.15 seconds; another one stayed as fast as it was. Your assistant is told the same as before.
 
 ## 2.5.2 — 2026-12-30
 
