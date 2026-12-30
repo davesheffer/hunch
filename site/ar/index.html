@@ -75,6 +75,7 @@ dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 18px;f
 
 .nums{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:36px 32px;margin-top:64px}
 .nums b{display:block;font:400 clamp(58px,8.2vw,122px)/.95 var(--head);letter-spacing:-.06em;color:var(--glow)}.nums b small{font-size:.36em;letter-spacing:0;margin-inline-start:.1em}
+.nums.two{grid-template-columns:repeat(2,minmax(0,1fr));max-width:900px}.fine{max-width:760px;margin-top:44px}.fine p+p{margin-top:12px}
 .nums p{font-size:17px;margin-top:14px;line-height:1.45}
 
 .end{text-align:center}.end .in{padding-top:46svh}.end h2,.end p{margin-inline:auto}
@@ -268,6 +269,23 @@ html:is([lang="es"],[lang="ru"],[lang="ar"]) h1{font-size:clamp(40px,6.3vw,94px)
 </div>
 <p id="said" class="mut" aria-live="polite">جرّب: اختر إجابة.</p>
 </div></div></div></section>
+
+<section id="proof" data-pose="speed"><div class="in">
+<h2>الخطأ الذي ارتكبه فريقك من قبل</h2>
+<p>أعطينا Claude Code مهام صغيرة، المحاولة الأولى البديهية فيها شيء استبعده زميل أو اكتشفه أو قرّره من قبل. كم مرة كرّر الخطأ؟</p>
+<div class="nums two">
+<div><b dir="ltr">60<small> / 69</small></b>
+<p>تشغيلًا بلا Hunch، مع الشيفرة ورسائل الإيداع</p>
+</div>
+<div><b dir="ltr">0<small> / 68</small></b>
+<p>تشغيلًا مع Hunch</p>
+</div>
+</div>
+<div class="fine">
+<p class="mut">25 ديسمبر 2026، على الشيفرة التي أصبحت Hunch 2.2.0، بالنموذج الافتراضي في Claude Code:‏ 165 جلسة، منها 137 فيها خطأ معروف يمكن تكراره. فحوص مخفية شغّلت الشيفرة، ولم يحكم أي نموذج.</p>
+<p class="mut">نحن من صنع Hunch وكتب المهام، وكل واحدة منها فخ مقصود. تُظهر أن الذاكرة تصل وتُستخدم، لا كم مرة سيحتاجها فريقك. في مهمة صغيرة يضيف Hunch نحو ثلاثة سنتات.</p>
+<p class="mut"><a href="https://github.com/davesheffer/hunch/blob/main/bench/team-ab/README.md">جدول النتائج والمهام والحدود وكيف تشغّله بنفسك</a></p>
+</div></div></section>
 
 <section id="speed" data-pose="speed"><div class="in">
 <h2>سريع لدرجة أنك تنسى وجوده</h2>

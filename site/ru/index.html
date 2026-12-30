@@ -75,6 +75,7 @@ dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 18px;f
 
 .nums{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:36px 32px;margin-top:64px}
 .nums b{display:block;font:400 clamp(58px,8.2vw,122px)/.95 var(--head);letter-spacing:-.06em;color:var(--glow)}.nums b small{font-size:.36em;letter-spacing:0;margin-inline-start:.1em}
+.nums.two{grid-template-columns:repeat(2,minmax(0,1fr));max-width:900px}.fine{max-width:760px;margin-top:44px}.fine p+p{margin-top:12px}
 .nums p{font-size:17px;margin-top:14px;line-height:1.45}
 
 .end{text-align:center}.end .in{padding-top:46svh}.end h2,.end p{margin-inline:auto}
@@ -268,6 +269,23 @@ html:is([lang="es"],[lang="ru"],[lang="ar"]) h1{font-size:clamp(40px,6.3vw,94px)
 </div>
 <p id="said" class="mut" aria-live="polite">Попробуйте: выберите ответ.</p>
 </div></div></div></section>
+
+<section id="proof" data-pose="speed"><div class="in">
+<h2>Ошибка, которую команда уже совершала</h2>
+<p>Мы дали Claude Code небольшие задачи, где очевидное первое решение коллега уже отверг, проверил на практике или решил иначе. Как часто он повторял ошибку?</p>
+<div class="nums two">
+<div><b dir="ltr">60<small> / 69</small></b>
+<p>запусков без Hunch, с кодом и сообщениями коммитов</p>
+</div>
+<div><b dir="ltr">0<small> / 68</small></b>
+<p>запусков с Hunch</p>
+</div>
+</div>
+<div class="fine">
+<p class="mut">25 декабря 2026 года, на коде, который стал Hunch 2.2.0, с моделью Claude Code по умолчанию: 165 сессий, в 137 из них была известная ошибка. Код запускали скрытые проверки, модель ничего не оценивала.</p>
+<p class="mut">Мы сделали Hunch и сами написали задачи, и каждая из них — намеренная ловушка. Они показывают, что память доходит и используется, а не то, как часто она понадобится вам. На небольшой задаче Hunch добавляет около трёх центов.</p>
+<p class="mut"><a href="https://github.com/davesheffer/hunch/blob/main/bench/team-ab/README.md">Таблица результатов, задачи, ограничения и как запустить самому</a></p>
+</div></div></section>
 
 <section id="speed" data-pose="speed"><div class="in">
 <h2>Так быстро, что о нём забываешь</h2>
