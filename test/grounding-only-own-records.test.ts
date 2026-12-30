@@ -13,6 +13,7 @@ import { HunchStore } from "../src/store/hunchStore.js";
 import { hunchPaths } from "../src/core/paths.js";
 import { renderHunchSection } from "../src/integrations/claudemd.js";
 import { GROUNDING_DOC_PATHS } from "../src/integrations/providers.js";
+import { refreshAdrs } from "../src/integrations/generatedExports.js";
 import { installPreCommitHook } from "../src/integrations/hooks.js";
 import { flushCapture } from "../src/integrations/sync.js";
 import type { Component, Decision, Finding } from "../src/core/types.js";
@@ -158,6 +159,8 @@ test("the design document, the ADRs and the wiki leave out another worktree's un
   for (const [what, text] of Object.entries(made)) assert.match(text, /OWN_DECISION/, what);
   const told = Object.entries(made).filter(([, text]) => /waiting11|waiting22|WAITING_/.test(text)).map(([what]) => what);
   assert.deepEqual(told, [], "these tell a record that has no file here");
+  assert.equal(open(linked, (s) => refreshAdrs(s, linked))?.written, 0, "a refresh finds nothing to add");
+  assert.doesNotMatch(files("docs/adr"), /WAITING_|waiting11/);
   cli("export-hld", "docs/design.md", "--check");
   cli("wiki", "--check");
   assert.doesNotMatch(spawnSync(process.execPath, [...hunchCliArgs(), "drift"], { cwd: linked, env, encoding: "utf8" }).stdout, /madr-|hld-stale|wiki-stale/);

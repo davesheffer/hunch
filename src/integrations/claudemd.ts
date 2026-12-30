@@ -13,8 +13,7 @@ import { wikiSummary } from "../wiki/wiki.js";
 import { PolicyRepository } from "../constitution/repository.js";
 import { renderCountsMatch, parseGroundingCounts, groundingTemplate, groundingVariant, GROUNDING_VARIANT_LEAN } from "../core/groundingLag.js";
 import { hunchPaths } from "../core/paths.js";
-import { memoryPolicy, readAutoCommitPolicy, readConfig } from "../core/config.js";
-import type { EntityFor, EntityKind } from "../core/types.js";
+import { memoryPolicy, readConfig } from "../core/config.js";
 import { hookSwitch } from "../core/hookSwitches.js";
 import type { GroundingCounts } from "../core/groundingLag.js";
 

@@ -8,7 +8,7 @@ import { readLocks } from "../core/locks.js";
 import { foreignRepoEnv } from "../extractors/git.js";
 import { committedRecords } from "../store/committedRecords.js";
 import type { HunchStore } from "../store/hunchStore.js";
-import { refreshMadrCorpus } from "./madrManifest.js";
+import { type MadrRefreshResult, refreshMadrCorpus } from "./madrManifest.js";
 
 /** The standard design document as the PUBLIC records make it: it is committed, so overlay records and
  *  those of another worktree never reach it. */
@@ -25,11 +25,15 @@ export function renderPublicHld(store: HunchStore, root: string): string {
   });
 }
 
+/** Bring the exported ADRs up to date; null where none were exported. */
+export const refreshAdrs = (store: HunchStore, root: string): MadrRefreshResult | null =>
+  refreshMadrCorpus(committedRecords(store, root)("decisions"), root, new Date().toISOString());
+
 /** After records left the public store: write those documents again without them. `kept` are the ones
  *  a person edited or locked, which may still tell what moved. */
 export function refreshExportsAfterMove(store: HunchStore, root: string): { changed: string[]; kept: string[] } {
   const changed: string[] = [], kept: string[] = [];
-  const adr = refreshMadrCorpus(committedRecords(store, root)("decisions"), root, new Date().toISOString());
+  const adr = refreshAdrs(store, root);
   if (adr && (adr.written || adr.removed)) changed.push(`${adr.dir}/`);
   if (adr) kept.push(...adr.skippedEdited.map((name) => `${adr.dir}/${name}`));
   const hld = refreshHlds(store, root);
