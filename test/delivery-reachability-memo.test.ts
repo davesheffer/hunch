@@ -32,6 +32,7 @@ test("delivery reachability: verdicts are memoized across delivery builds and fo
     git(root, "checkout", "-qb", "feature");
     const f1 = commit(root, "f1");
     git(root, "checkout", "-q", "main");
+    settle();
 
     resetCommitReachabilityMemo();
     const commits = [c1.slice(0, 7), c2, f1, "deadbeefdeadbeef"];
@@ -41,15 +42,14 @@ test("delivery reachability: verdicts are memoized across delivery builds and fo
     assert.deepEqual(first, ["reachable", "reachable", "unreachable", "unreachable"]);
     assert.ok(afterFirst - before > commits.length, "first build probes git per commit");
 
-    // A second delivery build re-resolves the default ref (no origin/HEAD here:
-    // symbolic-ref + rev-parse main) and the tip (1); every ancestry verdict is
-    // memoized, while the missing object is re-probed (a fetch could bring it in).
+    // Nothing changed for a second delivery build: the default ref, its tip and every
+    // ancestry verdict stand, while the missing object is re-probed.
     const second = commits.map(localCommitReachability(root));
     assert.deepEqual(second, first);
-    assert.equal(commitReachabilityProbeCount() - afterFirst, 3 + 1);
+    assert.equal(commitReachabilityProbeCount() - afterFirst, 1);
     const afterSecond = commitReachabilityProbeCount();
     assert.equal(localCommitReachability(root)("deadbeefdeadbeef"), "unreachable");
-    assert.equal(commitReachabilityProbeCount() - afterSecond, 3 + 1, "missing sha is never memoized");
+    assert.equal(commitReachabilityProbeCount() - afterSecond, 1, "missing sha is never memoized");
 
     // The tip moves: the feature commit becomes reachable and a new commit is judged fresh.
     git(root, "merge", "-q", "--no-ff", "-m", "merge feature", "feature");
@@ -61,6 +61,9 @@ test("delivery reachability: verdicts are memoized across delivery builds and fo
     cleanupDir(root);
   }
 });
+
+/** What Git said about the refs is kept, except right after a change (#794). */
+const settle = (): void => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 160); };
 
 test("delivery reachability: a vanished default ref is re-resolved, not stuck at unknown (#473)", () => {
   const root = mkdtempSync(join(tmpdir(), "hunch-reach-rename-"));
@@ -124,20 +127,21 @@ test("delivery reachability: a shallow clone never memoizes verdicts (#473)", ()
     const c3 = commit(source, "c3");
     git(parent, "clone", "-q", "--depth", "1", pathToFileURL(source).href, root);
     assert.equal(git(root, "rev-parse", "--is-shallow-repository"), "true");
+    settle();
 
     resetCommitReachabilityMemo();
     assert.equal(localCommitReachability(root)(c3), "reachable");
     const before = commitReachabilityProbeCount();
     assert.equal(localCommitReachability(root)(c3), "reachable");
-    // default ref via origin/HEAD (1) + tip (1) + the commit re-probed (rev-parse + merge-base)
-    assert.equal(commitReachabilityProbeCount() - before, 2 + 2, "shallow verdicts are re-probed");
+    // The refs are as they were: only the commit is re-probed (rev-parse + merge-base).
+    assert.equal(commitReachabilityProbeCount() - before, 2, "shallow verdicts are re-probed");
     // A primed shallow build batches (cat-file + rev-list) with the same verdicts, still unmemoized.
     const primed = localCommitReachability(root);
     primed.prime([c3, "deadbeefdeadbeef"]);
     assert.deepEqual([c3, "deadbeefdeadbeef"].map((sha) => primed(sha)), ["reachable", "unreachable"]);
     const afterPrimed = commitReachabilityProbeCount();
     assert.equal(localCommitReachability(root)(c3), "reachable");
-    assert.equal(commitReachabilityProbeCount() - afterPrimed, 2 + 2, "batched shallow verdicts are not memoized");
+    assert.equal(commitReachabilityProbeCount() - afterPrimed, 2, "batched shallow verdicts are not memoized");
   } finally {
     resetCommitReachabilityMemo();
     cleanupDir(parent);
@@ -183,6 +187,7 @@ test("delivery reachability: a primed batch gives per-commit verdicts in a const
     const o1 = commit(root, "o1");
     git(root, "checkout", "-q", "main");
     const mainline = Array.from({ length: 30 }, (_, i) => commit(root, `m${i}`));
+    settle();
 
     const cases = [
       c1, c1.slice(0, 7), c1.toUpperCase(), tagObject, blob, f1, s1, o1,
@@ -219,7 +224,7 @@ test("delivery reachability: a primed batch gives per-commit verdicts in a const
     // Batched ancestry verdicts feed the process memo exactly as per-commit ones do.
     const beforeMemo = commitReachabilityProbeCount();
     assert.deepEqual([c1, f1, s1].map(localCommitReachability(root)), ["reachable", "unreachable", "unreachable"]);
-    assert.equal(commitReachabilityProbeCount() - beforeMemo, 3 + 2, "only s1, never primed under this memo, is probed");
+    assert.equal(commitReachabilityProbeCount() - beforeMemo, 2, "only s1, never primed under this memo, is probed");
   } finally {
     resetCommitReachabilityMemo();
     cleanupDir(root);

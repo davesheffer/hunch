@@ -8,6 +8,7 @@
  * cannot redirect a per-worktree query), and has a timeout. Paths come from
  * `git worktree list` on this machine only — never from a stored record.
  */
+import { askedOnce, refIsAbsent, whileGitStands } from "./gitAnswers.js";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -46,10 +47,14 @@ function env(): NodeJS.ProcessEnv {
   return { ...foreignRepoEnv(process.env), GIT_OPTIONAL_LOCKS: "0" };
 }
 
+/** Times Git gave no answer that can be kept, as against "there is no such ref". */
+let unanswered = 0;
 function run(cwd: string, args: string[], timeout = 10_000): string | null {
   try {
     return execFileSync("git", args, { cwd, encoding: "utf8", maxBuffer: MAX_OUTPUT, env: env(), timeout, stdio: ["ignore", "pipe", "ignore"] });
-  } catch {
+  } catch (e) {
+    const ref = args.at(-1)!.replace(/\^\{commit\}$/, "");
+    if ((e as { status?: unknown }).status !== 1 || !refIsAbsent(cwd, ref)) unanswered++;
     return null;
   }
 }
@@ -414,7 +419,13 @@ export function branchLanding(root: string, name: string, head: string, searched
 
 /** The default branch (origin/HEAD → origin/main|master → local main|master), or null. */
 export function resolveDefaultBranch(root: string): { name: string; ref: string; head: string } | null {
-  return defaultBranch(mainWorktreeRoot(root));
+  let found: DefaultBranch | null = null;
+  return whileGitStands(root, () => askedOnce(root, ["default branch"], () => {
+    const before = unanswered;
+    found = defaultBranch(mainWorktreeRoot(root));
+    // Without an answer it took the next candidate: right for now, not to be kept.
+    return found && unanswered === before ? found : undefined;
+  })) ?? found;
 }
 
 function fetchedAt(root: string): string | null {

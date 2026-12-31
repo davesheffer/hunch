@@ -6,6 +6,7 @@
  * Keeping that boundary explicit makes delivery receipts truthful: callers
  * receipt only `delivered`, never every record returned by retrieval.
  */
+import { askedOnce, forgetAnswers, refIsAbsent, whileGitStands } from "../extractors/gitAnswers.js";
 import { replacedNote } from "./standing.js";
 import { isKorean, isUnspaced, koreanStem, unspacedWords } from "./unspaced.js";
 import { hebrewStem } from "./hebrew.js";
@@ -579,7 +580,15 @@ function componentResolves(id: string, target: string, options: DeliveryOptions)
 
 let gitProbeCount = 0;
 
-function gitProbe(root: string, args: string[], input?: string): { available: boolean; status: number | null; stdout: string } {
+interface Probe { available: boolean; status: number | null; stdout: string }
+/** A probe whose answer stands as long as the repository is the same. A no is kept only
+ *  about a ref that isn't there: a locked ref file looks like a no too, and a fetch can bring in a
+ *  missing commit without a trace. */
+function keptProbe(root: string, args: string[], input?: string): Probe {
+  let failed: Probe | undefined;
+  return whileGitStands(root, () => askedOnce(root, ["probe", ...args, "", input ?? ""], () => { const p = gitProbe(root, args, input); if (p.available && (p.status === 0 || (p.status === 1 && refIsAbsent(root, args.at(-1)!.replace(/\^\{commit\}$/, "")))) && !/ (?:missing|ambiguous)$/m.test(p.stdout)) return p; failed = p; return undefined; })) ?? failed!;
+}
+function gitProbe(root: string, args: string[], input?: string): Probe {
   gitProbeCount++;
   const result = spawnSync("git", ["-C", root, ...args], {
     encoding: "utf8",
@@ -594,11 +603,11 @@ function gitProbe(root: string, args: string[], input?: string): { available: bo
 }
 
 function defaultBranchRef(root: string): string | null {
-  const remote = gitProbe(root, ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]);
+  const remote = keptProbe(root, ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]);
   if (!remote.available) return null;
   if (remote.status === 0 && remote.stdout) return remote.stdout;
   for (const ref of ["refs/heads/main", "refs/heads/master", "HEAD"]) {
-    const probe = gitProbe(root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+    const probe = keptProbe(root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
     if (!probe.available) return null;
     if (probe.status === 0) return ref;
   }
@@ -616,6 +625,7 @@ const reachabilityMemo = new Map<string, CommitReachability>();
 /** Test hook: forget memoized commit verdicts. */
 export function resetCommitReachabilityMemo(): void {
   reachabilityMemo.clear();
+  forgetAnswers();
 }
 
 /** Test hook: number of git spawns issued by delivery provenance probes so far. */
@@ -653,7 +663,7 @@ export function localCommitReachability(root: string): LocalCommitReachability {
     const pending = [...new Set(commits)].filter((commit) =>
       /^[0-9a-f]{7,64}$/i.test(commit) && !primed.has(commit) && !(tip && reachabilityMemo.has(`${root}\0${tip}\0${commit}`)));
     if (!pending.length || !branch) return;
-    const resolved = gitProbe(root, ["cat-file", "--batch-check=%(objectname)"], pending.map((commit) => `${commit}^{commit}\n`).join(""));
+    const resolved = keptProbe(root, ["cat-file", "--batch-check=%(objectname)"], pending.map((commit) => `${commit}^{commit}\n`).join(""));
     if (!resolved.available) {
       for (const commit of pending) primed.set(commit, "unknown");
       return;
@@ -688,13 +698,14 @@ export function localCommitReachability(root: string): LocalCommitReachability {
   const lookup = (commit: string): CommitReachability => {
     if (!initialized) {
       // The default ref is looked up every build (origin/HEAD can be retargeted
-      // while the old ref still exists); only verdicts are shared across builds.
+      // while the old ref still exists). Git is not asked again while its refs are
+      // as they were (gitAnswers.ts); verdicts are shared across builds.
       branch = defaultBranchRef(root);
       if (branch) {
         // One spawn: the tip sha plus whether the repo is shallow. A shallow
         // boundary can make a present commit look unreachable until a deepen,
         // so a shallow build never memoizes. Unexpected output disables the memo.
-        const resolved = gitProbe(root, ["rev-parse", "--is-shallow-repository", "--verify", "--quiet", `${branch}^{commit}`]);
+        const resolved = keptProbe(root, ["rev-parse", "--is-shallow-repository", "--verify", "--quiet", `${branch}^{commit}`]);
         const [shallow, sha, ...rest] = resolved.stdout.split(/\r?\n/);
         if (resolved.available && resolved.status === 0 && !rest.length && shallow === "false" && sha && /^[0-9a-f]{40,64}$/i.test(sha)) {
           tip = sha;
