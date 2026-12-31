@@ -1,4 +1,4 @@
-<!-- follows dddfe56638d0 -->
+<!-- follows 88b7f6c51fc3 -->
 # שרת המצב
 
 מאפשר לכמה סוכנים לחלוק רשומות גם כשהם לא עובדים באותו repository. לדוגמה: סוכן תמיכה רושם הבטחה ללקוח, וסוכן אחר רואה שהיא עדיין פתוחה.
@@ -11,7 +11,7 @@
 $ hunch serve init --partition organization:acme --root ./acme --principal support-agent
 token for support-agent (shown once — only its sha256 is stored): …
 $ hunch serve
-hunch 2.5.2 serving nuryel.state/1 on http://127.0.0.1:7474 — organization/acme (1 principal(s))
+hunch 2.5.3 serving nuryel.state/1 on http://127.0.0.1:7474 — organization/acme (1 principal(s))
 Shared state view: http://127.0.0.1:7474/operator
 ```
 

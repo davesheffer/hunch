@@ -8,6 +8,7 @@ export const changelogLocales = {
       footer: "© Hunch — תיעוד משותף לסוכני AI.", home: "בית", githubReleases: "גרסאות ב-GitHub"
     },
     titles: [
+      "העוזר שלך מחכה הרבה פחות ל-Hunch בפרויקט גדול",
       "מה שנרשם ב-worktree אחר ולא נכנס ל-commit נשאר מחוץ לקבצים שלך שנשמרים ב-git",
       "התוסף מוצא את הזיכרון של פרויקטים ישנים, ופרויקט אחד תקוע לא לוקח את הכלים מהאחרים",
       "מה ש-Hunch מנסח מתוך commit נשמר כטיוטה, ואפשר להסיר worktree בלי לאבד את הרשומות שלו",
@@ -137,6 +138,7 @@ export const changelogLocales = {
       footer: "© Hunch — общие записи для ИИ-агентов.", home: "Главная", githubReleases: "Релизы на GitHub"
     },
     titles: [
+      "В большом проекте ваш ассистент ждёт Hunch гораздо меньше",
       "То, что записано в другом worktree и не закоммичено, не попадает в ваши коммитируемые файлы",
       "Плагин находит память старых проектов, и один зависший проект больше не лишает остальные инструментов",
       "То, что Hunch составляет по коммиту, сохраняется как черновик, а worktree можно удалить, не потеряв его записи",
@@ -266,6 +268,7 @@ export const changelogLocales = {
       footer: "© Hunch — سجل مشترك لوكلاء الذكاء الاصطناعي.", home: "الرئيسية", githubReleases: "الإصدارات على GitHub"
     },
     titles: [
+      "مساعدك ينتظر Hunch وقتًا أقل بكثير في مشروع كبير",
       "ما سجّله worktree آخر ولم يدخل في commit لا يصل إلى ملفاتك المحفوظة في git",
       "الإضافة تجد ذاكرة المشاريع القديمة، ومشروع واحد متوقف لا يحرم المشاريع الأخرى من الأدوات",
       "ما يصوغه Hunch من commit يُحفظ كمسودة، ويمكن إزالة worktree دون فقدان سجلاته",
@@ -395,6 +398,7 @@ export const changelogLocales = {
       footer: "© Hunch — un registro compartido para agentes de IA.", home: "Inicio", githubReleases: "Versiones en GitHub"
     },
     titles: [
+      "Tu asistente espera mucho menos a Hunch en un proyecto grande",
       "Lo que otro worktree registró sin hacer commit no entra en tus archivos versionados",
       "El plugin encuentra la memoria de los proyectos antiguos, y un proyecto bloqueado ya no deja a los demás sin herramientas",
       "Lo que Hunch redacta a partir de un commit se guarda como borrador, y se puede quitar un worktree sin perder sus registros",
