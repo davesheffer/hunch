@@ -1,6 +1,6 @@
 {
   "name": "@davesheffer/hunch",
-  "version": "2.5.2",
+  "version": "2.5.3",
   "description": "Remembers what your team decided, guides your coding assistants, and can stop changes that break it. Git-native engineering memory and a self-hosted state server.",
   "license": "FSL-1.1-ALv2",
   "type": "module"
